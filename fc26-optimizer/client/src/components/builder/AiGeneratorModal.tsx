@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { getMaxLevel } from '@/utils/gameRules';
 
 /** Attribute Priorities. Values are in-game values (they include height/weight, facility and mastery boosts). */
 export interface AttributePriorities {
@@ -276,7 +277,7 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
                        disabled={isGeneratingAi}
                        className="bg-transparent text-[#F4F7FB] font-black text-sm outline-none cursor-pointer appearance-none"
                      >
-                       {Array.from({ length: 55 }, (_, i) => i + 1).map(l => (
+                       {Array.from({ length: getMaxLevel(progressionData) }, (_, i) => i + 1).map(l => (
                           <option key={l} value={l} className="bg-[#131A2A]">Level {l}</option>
                        ))}
                      </select>
