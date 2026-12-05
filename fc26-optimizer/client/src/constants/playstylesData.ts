@@ -1,21 +1,24 @@
 import type { StatReq } from '@/types/builder';
 
-// Masteries are permanent and apply to every build.
-// Level 10: +1 to both attributes. Level 30: +1 more to the second. Level 55: +1 more to the first (both end on +2).
+// Masteries are permanent and apply to every build. Each tier ADDS its bonuses on top of the earlier tiers.
+// Level 10: +1 to both attributes.
+// Level 30: +2 more to the second attribute.
+// Level 55: +1 more to each of the two attributes.
+// Totals: first attribute +2, second attribute +4.
 export const MASTERIES: Record<string, { l10: Record<string, number>, l30: Record<string, number>, l55: Record<string, number> }> = {
-  'Shot Stopper': { l10: { 'GK Positioning': 1, 'GK Reflexes': 1 }, l30: { 'GK Reflexes': 1 }, l55: { 'GK Positioning': 1 } },
-  'Sweeper Keeper': { l10: { 'GK Handling': 1, 'GK Diving': 1 }, l30: { 'GK Diving': 1 }, l55: { 'GK Handling': 1 } },
-  'Progressor': { l10: { 'Long Passing': 1, 'Standing Tackle': 1 }, l30: { 'Standing Tackle': 1 }, l55: { 'Long Passing': 1 } },
-  'Boss': { l10: { 'Aggression': 1, 'Strength': 1 }, l30: { 'Strength': 1 }, l55: { 'Aggression': 1 } },
-  'Disruptor': { l10: { 'Stamina': 1, 'Interceptions': 1 }, l30: { 'Interceptions': 1 }, l55: { 'Stamina': 1 } },
-  'Marauder': { l10: { 'Sliding Tackle': 1, 'Sprint Speed': 1 }, l30: { 'Sprint Speed': 1 }, l55: { 'Sliding Tackle': 1 } },
-  'Recycler': { l10: { 'Def Awareness': 1, 'Short Passing': 1 }, l30: { 'Short Passing': 1 }, l55: { 'Def Awareness': 1 } },
-  'Maestro': { l10: { 'Reactions': 1, 'Ball Control': 1 }, l30: { 'Ball Control': 1 }, l55: { 'Reactions': 1 } },
-  'Creator': { l10: { 'FK Accuracy': 1, 'Vision': 1 }, l30: { 'Vision': 1 }, l55: { 'FK Accuracy': 1 } },
-  'Spark': { l10: { 'Crossing': 1, 'Dribbling': 1 }, l30: { 'Dribbling': 1 }, l55: { 'Crossing': 1 } },
-  'Magician': { l10: { 'Curve': 1, 'Acceleration': 1 }, l30: { 'Acceleration': 1 }, l55: { 'Curve': 1 } },
-  'Finisher': { l10: { 'Finishing': 1, 'Composure': 1 }, l30: { 'Finishing': 1 }, l55: { 'Composure': 1 } },
-  'Target': { l10: { 'Balance': 1, 'Jumping': 1 }, l30: { 'Jumping': 1 }, l55: { 'Balance': 1 } }
+  'Shot Stopper': { l10: { 'GK Positioning': 1, 'GK Reflexes': 1 }, l30: { 'GK Reflexes': 2 }, l55: { 'GK Positioning': 1, 'GK Reflexes': 1 } },
+  'Sweeper Keeper': { l10: { 'GK Handling': 1, 'GK Diving': 1 }, l30: { 'GK Diving': 2 }, l55: { 'GK Handling': 1, 'GK Diving': 1 } },
+  'Progressor': { l10: { 'Long Passing': 1, 'Standing Tackle': 1 }, l30: { 'Standing Tackle': 2 }, l55: { 'Long Passing': 1, 'Standing Tackle': 1 } },
+  'Boss': { l10: { 'Aggression': 1, 'Strength': 1 }, l30: { 'Strength': 2 }, l55: { 'Aggression': 1, 'Strength': 1 } },
+  'Disruptor': { l10: { 'Stamina': 1, 'Interceptions': 1 }, l30: { 'Interceptions': 2 }, l55: { 'Stamina': 1, 'Interceptions': 1 } },
+  'Marauder': { l10: { 'Sliding Tackle': 1, 'Sprint Speed': 1 }, l30: { 'Sprint Speed': 2 }, l55: { 'Sliding Tackle': 1, 'Sprint Speed': 1 } },
+  'Recycler': { l10: { 'Def Awareness': 1, 'Short Passing': 1 }, l30: { 'Short Passing': 2 }, l55: { 'Def Awareness': 1, 'Short Passing': 1 } },
+  'Maestro': { l10: { 'Reactions': 1, 'Ball Control': 1 }, l30: { 'Ball Control': 2 }, l55: { 'Reactions': 1, 'Ball Control': 1 } },
+  'Creator': { l10: { 'FK Accuracy': 1, 'Vision': 1 }, l30: { 'Vision': 2 }, l55: { 'FK Accuracy': 1, 'Vision': 1 } },
+  'Spark': { l10: { 'Crossing': 1, 'Dribbling': 1 }, l30: { 'Dribbling': 2 }, l55: { 'Crossing': 1, 'Dribbling': 1 } },
+  'Magician': { l10: { 'Curve': 1, 'Acceleration': 1 }, l30: { 'Acceleration': 2 }, l55: { 'Curve': 1, 'Acceleration': 1 } },
+  'Finisher': { l10: { 'Finishing': 1, 'Composure': 1 }, l30: { 'Finishing': 2 }, l55: { 'Composure': 1, 'Finishing': 1 } },
+  'Target': { l10: { 'Balance': 1, 'Jumping': 1 }, l30: { 'Jumping': 2 }, l55: { 'Balance': 1, 'Jumping': 1 } }
 };
 
 export const SIGNATURE_PERKS_DATA: Record<string, { name: string; level: number; desc: string }[]> = {
