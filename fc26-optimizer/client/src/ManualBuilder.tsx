@@ -36,6 +36,9 @@ import { CLUB_BUDGETS } from '@/constants/builderData';
 // PHASE 4 CUSTOM HOOK
 import { useBuilderLogic } from '@/hooks/useBuilderLogic';
 
+// Archetype level cap (raised from 55 to 70)
+const MAX_LEVEL = 70;
+
 // BOTTOM NAV TABS (icon + single-word label, equal-width columns)
 const TABS = [
   { id: 'info', label: 'Info', icon: <><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></> },
@@ -271,7 +274,7 @@ export default function ManualBuilder() {
                     onChange={(e) => { setLevel(Number(e.target.value)); setAddedPoints({}); }}
                     className="bg-transparent font-bold text-[#21E6A4] text-[14px] outline-none appearance-none cursor-pointer z-10 w-4 text-center"
                   >
-                    {Array.from({ length: 55 }, (_, i) => i + 1).map(l => (
+                    {Array.from({ length: MAX_LEVEL }, (_, i) => i + 1).map(l => (
                       <option key={l} value={l} className="bg-[#131A2A] text-[#21E6A4]">{l}</option>
                     ))}
                   </select>
