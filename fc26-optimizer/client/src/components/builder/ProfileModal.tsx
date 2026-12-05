@@ -4,6 +4,7 @@ import { useAccount } from '@/hooks/useAccount';
 import { MyBuildsPanel } from '@/components/builder/MyBuildsPanel';
 import { useTierPreview, type PreviewTier } from '@/hooks/useTierPreview';
 import { masteryFromLevel } from '@/utils/masteryFromLevel';
+import { FALLBACK_MAX_LEVEL } from '@/utils/gameRules';
 import type { BuildSnapshot, ProfileSnapshot } from '@/types/buildSnapshot';
 
 interface ProfileModalProps {
@@ -19,6 +20,8 @@ interface ProfileModalProps {
   getSnapshot: () => BuildSnapshot;
   applySnapshot: (snap: BuildSnapshot) => { ok: boolean; message?: string };
   getProfileSnapshot: () => ProfileSnapshot;
+  /** Highest archetype level (defaults to the game's current cap) */
+  maxLevel?: number;
 }
 
 type Notice = { type: 'success' | 'error'; text: string };
@@ -42,6 +45,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   getSnapshot,
   applySnapshot,
   getProfileSnapshot,
+  maxLevel = FALLBACK_MAX_LEVEL,
 }) => {
   const { user, logout } = useAccount();
   const utils = trpc.useUtils();
@@ -247,9 +251,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <section>
                 <div className="text-[10px] font-bold tracking-[0.2em] uppercase text-[#8E9AAF] mb-1">Archetype levels</div>
                 <p className="text-[11px] text-[#8E9AAF] leading-relaxed mb-3">
-                  Enter the level you've reached on each archetype. Masteries complete automatically at{' '}
-                  <span className="text-[#F4F7FB] font-semibold">level 10</span> and{' '}
-                  <span className="text-[#F4F7FB] font-semibold">level 30</span>, so you never tick them by hand.
+                  Enter the level you've reached on each archetype (up to {maxLevel}). Masteries complete automatically at{' '}
+                  <span className="text-[#F4F7FB] font-semibold">level 10</span>,{' '}
+                  <span className="text-[#F4F7FB] font-semibold">level 30</span> and{' '}
+                  <span className="text-[#F4F7FB] font-semibold">level 55</span>, so you never tick them by hand.
                   The builder also opens an archetype at your level.
                 </p>
 
@@ -281,7 +286,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           type="number"
                           inputMode="numeric"
                           min={1}
-                          max={55}
+                          max={maxLevel}
                           placeholder="–"
                           aria-label={`${arch} level`}
                           value={lvl ?? ''}
