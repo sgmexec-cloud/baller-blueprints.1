@@ -4,6 +4,7 @@
  *
  *   Level 20  first signature playstyle becomes Plus
  *   Level 55  second signature playstyle becomes Plus, 4th playstyle slot, Level-55 mastery
+ *   Level 70  level cap (no new playstyle slots)
  */
 export interface ProgressionRow {
   apAvailable: number;
@@ -13,7 +14,7 @@ export interface ProgressionRow {
 }
 export type ProgressionMap = Record<number, ProgressionRow> | undefined | null;
 
-export const FALLBACK_MAX_LEVEL = 55;
+export const FALLBACK_MAX_LEVEL = 70;
 export const FALLBACK_SLOT_LEVELS = [5, 15, 40, 55];
 export const FALLBACK_SIGNATURE_LEVELS = [20, 55];
 export const MASTERY_LEVELS = { l10: 10, l30: 30, l55: 55 } as const;
