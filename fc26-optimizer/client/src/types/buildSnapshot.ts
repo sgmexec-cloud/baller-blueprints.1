@@ -14,7 +14,7 @@ export interface ProfileSnapshot {
   equippedFacilities: Record<string, number>;
   /** Masteries set by hand (for archetypes without a level below) */
   unlockedMasteries: Record<string, MasteryState>;
-  /** The level you've reached on each archetype, 1-55. Masteries complete at 10, 30 and 55. */
+  /** The level you've reached on each archetype, 1-70. Masteries complete at 10, 30 and 55. */
   archetypeLevels: Record<string, number>;
 }
 
