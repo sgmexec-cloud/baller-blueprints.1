@@ -5,7 +5,7 @@ import { FACILITIES, MASTERIES } from '@/constants/playstylesData';
 import { CLUB_BUDGETS } from '@/constants/builderData';
 import { getModifier, getApCost } from '@/utils/builderUtils';
 import { optimiseFacilities } from '@/utils/facilityOptimizer';
-import { samePlaystyle } from '@/utils/gameRules';
+import { samePlaystyle, getMaxLevel } from '@/utils/gameRules';
 
 export interface CardMatcherModalProps {
   isOpen: boolean;
@@ -512,7 +512,7 @@ export function CardMatcherModal({
                       onChange={(e) => setTargetLevel(Number(e.target.value))}
                       className="w-full bg-[#131A2A] border border-[#26334A] rounded-lg px-2 py-1.5 text-[11px] font-bold text-[#F4F7FB] outline-none"
                     >
-                      {Array.from({ length: 55 }, (_, i) => i + 1).map((lvl) => (
+                      {Array.from({ length: getMaxLevel(progressionData) }, (_, i) => i + 1).map((lvl) => (
                         <option key={lvl} value={lvl}>
                           Level {lvl}
                         </option>
