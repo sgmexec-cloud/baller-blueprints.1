@@ -16,6 +16,9 @@ import { getDb } from "./db";
  * Mounted inside the scout router, so the client calls trpc.scout.builds.*
  */
 
+// Highest archetype level (raised from 55 to 70). Keep in sync with the progression CSV.
+export const MAX_LEVEL = 70;
+
 // 👉 Commercial decision: how many builds each plan can keep. Change freely.
 export const SAVE_LIMITS: Record<string, number> = {
   free: 1,
@@ -42,9 +45,9 @@ const ProfileSchema = z.object({
   clubLevel: z.number().int().min(1).max(60),
   equippedFacilities: facilitiesSchema,
   unlockedMasteries: masteriesSchema,
-  // The level reached on each archetype (1-55). Masteries complete at 10, 30 and 55 (worked out on the client).
+  // The level reached on each archetype (1 to MAX_LEVEL). Masteries complete at 10, 30 and 55 (worked out on the client).
   archetypeLevels: z
-    .record(z.string().max(64), z.number().int().min(1).max(55))
+    .record(z.string().max(64), z.number().int().min(1).max(MAX_LEVEL))
     .refine(v => Object.keys(v).length <= 40, "Too many archetypes")
     .optional()
     .default({}),
@@ -53,7 +56,7 @@ const ProfileSchema = z.object({
 const SnapshotSchema = z.object({
   v: z.literal(1),
   archetype: z.string().min(1).max(64),
-  level: z.number().int().min(1).max(55),
+  level: z.number().int().min(1).max(MAX_LEVEL),
   height: z.number().min(140).max(220),
   weight: z.number().min(40).max(140),
   addedPoints: z
@@ -61,7 +64,7 @@ const SnapshotSchema = z.object({
     .refine(v => Object.keys(v).length <= 40, "Too many attributes"),
   smLevel: z.number().int().min(1).max(5),
   wfLevel: z.number().int().min(1).max(5),
-  // 4 PlayStyle slots at level 55
+  // 4 PlayStyle slots at level 55 (level 70 adds no new slots)
   equippedPlaystyles: z.array(z.string().max(60)).max(4),
   equippedSpecialization: z.string().max(80).nullable(),
   // Older builds carry it; new builds don't need it
