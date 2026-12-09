@@ -6,6 +6,8 @@ import { STAT_GROUPS } from '@/constants/builderData';
  * All images are same-origin (/cards, /icons, /archetypes), so the canvas is never tainted.
  */
 
+export type FaceStatSet = { pac: number; sho: number; pas: number; dri: number; def: number; phy: number };
+
 export interface ShareBuildData {
   archetype: string;
   level: number;
@@ -16,7 +18,12 @@ export interface ShareBuildData {
   position: string;
   ovr: number;
   positionRatings: { pos: string; ovr: number }[];
-  faceStats: { pac: number; sho: number; pas: number; dri: number; def: number; phy: number };
+  /** Boosted face stats (what the game shows) */
+  faceStats: FaceStatSet;
+  /** Raw face stats (base + points only, replicable by anyone). When given, shown under each boosted number. */
+  rawFaceStats?: FaceStatSet;
+  /** Which stat set the six lower panels, position chips and OVR were calculated from */
+  statsMode?: 'raw' | 'boosted';
   stats: Record<string, number>;
   playstylePlus: string[];
   playstyles: string[];
@@ -156,15 +163,25 @@ function drawStarRow(ctx: CanvasRenderingContext2D, label: string, value: number
   for (let i = 0; i < 5; i++) drawStar(ctx, x + lw + 11 + i * 26, y, 11, i < value);
 }
 
-function drawFaceStats(ctx: CanvasRenderingContext2D, f: ShareBuildData['faceStats'], x: number, y: number, totalW: number) {
-  const items: [string, number][] = [
-    ['PAC', f.pac], ['SHO', f.sho], ['PAS', f.pas], ['DRI', f.dri], ['DEF', f.def], ['PHY', f.phy],
-  ];
+/**
+ * Six face-stat boxes. The boosted number is large; when `raw` is given, the raw
+ * number (base + points only) is shown small underneath.
+ */
+function drawFaceStats(
+  ctx: CanvasRenderingContext2D,
+  f: FaceStatSet,
+  raw: FaceStatSet | undefined,
+  x: number,
+  y: number,
+  totalW: number
+) {
+  const keys = ['pac', 'sho', 'pas', 'dri', 'def', 'phy'] as const;
   const gap = 10;
   const bw = (totalW - gap * 5) / 6;
-  items.forEach(([label, val], i) => {
+  const bh = raw ? 104 : 78;
+  keys.forEach((k, i) => {
     const bx = x + i * (bw + gap);
-    rrect(ctx, bx, y, bw, 78, 12);
+    rrect(ctx, bx, y, bw, bh, 12);
     ctx.fillStyle = C.panelAlt;
     ctx.fill();
     ctx.strokeStyle = C.border;
@@ -174,12 +191,17 @@ function drawFaceStats(ctx: CanvasRenderingContext2D, f: ShareBuildData['faceSta
     ctx.textBaseline = 'middle';
     ctx.font = `600 15px ${BODY}`;
     ctx.fillStyle = C.muted;
-    ctx.fillText(label, bx + bw / 2, y + 22);
+    ctx.fillText(k.toUpperCase(), bx + bw / 2, y + 22);
     ctx.font = `800 32px ${NUM}`;
-    ctx.fillStyle = tierColor(val);
-    ctx.fillText(String(val), bx + bw / 2, y + 54);
+    ctx.fillStyle = tierColor(f[k]);
+    ctx.fillText(String(f[k]), bx + bw / 2, y + 54);
+    if (raw) {
+      ctx.font = `700 15px ${BODY}`;
+      ctx.fillStyle = C.green;
+      ctx.fillText(`RAW ${raw[k]}`, bx + bw / 2, y + 86);
+    }
   });
-  return y + 78;
+  return y + bh;
 }
 
 function drawChips(
@@ -273,7 +295,7 @@ export function drawPills(
 }
 
 function drawStatPanels(ctx: CanvasRenderingContext2D, d: ShareBuildData, top: number) {
-  const groups: { key: string; face: keyof ShareBuildData['faceStats'] }[] = [
+  const groups: { key: string; face: keyof FaceStatSet }[] = [
     { key: 'Pace', face: 'pac' },
     { key: 'Shooting', face: 'sho' },
     { key: 'Passing', face: 'pas' },
@@ -285,6 +307,9 @@ function drawStatPanels(ctx: CanvasRenderingContext2D, d: ShareBuildData, top: n
   const pw = (W - PAD * 2 - gap * 2) / 3;
   const ph = 268;
   const table = STAT_GROUPS as unknown as Record<string, string[]>;
+
+  // The panel headers follow the same stat set as the rows below them
+  const headerFace: FaceStatSet = d.statsMode === 'raw' && d.rawFaceStats ? d.rawFaceStats : d.faceStats;
 
   groups.forEach((g, i) => {
     const col = i % 3;
@@ -304,7 +329,7 @@ function drawStatPanels(ctx: CanvasRenderingContext2D, d: ShareBuildData, top: n
     ctx.font = `700 22px ${HEAD}`;
     ctx.fillStyle = C.muted;
     ctx.fillText(g.key.toUpperCase(), x + 20, y + 30);
-    const avg = d.faceStats[g.face];
+    const avg = headerFace[g.face];
     ctx.textAlign = 'right';
     ctx.font = `800 26px ${NUM}`;
     ctx.fillStyle = tierColor(avg);
@@ -374,6 +399,25 @@ export async function renderBuildImage(d: ShareBuildData): Promise<Blob> {
     ctx.fillText('CLUBSDNA', W / 2, 76);
   }
 
+  // Mode badge (top right): says which stat set the lower panels, chips and OVR use
+  if (d.statsMode) {
+    const isRaw = d.statsMode === 'raw';
+    const label = isRaw ? 'ATTRIBUTES: RAW' : 'ATTRIBUTES: BOOSTED';
+    ctx.font = `700 18px ${BODY}`;
+    const bw = ctx.measureText(label).width + 32;
+    const bx = W - PAD - bw;
+    rrect(ctx, bx, 58, bw, 36, 18);
+    ctx.fillStyle = isRaw ? 'rgba(33,230,164,0.12)' : 'rgba(77,141,255,0.14)';
+    ctx.fill();
+    ctx.strokeStyle = isRaw ? C.green : C.blue;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = isRaw ? C.green : '#cfe0ff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + 16, 58 + 18 + 1);
+  }
+
   // ----- Blank card area -----
   // The card artwork is intentionally NOT drawn: this area (cardX, cardY, cardW x cardH)
   // is left empty so a real player image can be dropped in afterwards.
@@ -421,7 +465,7 @@ export async function renderBuildImage(d: ShareBuildData): Promise<Blob> {
   drawStarRow(ctx, 'Weak foot', d.wfLevel, rx + 285, cy + 12);
   cy += 46;
 
-  cy = drawFaceStats(ctx, d.faceStats, rx, cy, rw) + 22;
+  cy = drawFaceStats(ctx, d.faceStats, d.rawFaceStats, rx, cy, rw) + 22;
 
   cy = drawChips(ctx, d.positionRatings, rx, cy, rw) + 22;
 
