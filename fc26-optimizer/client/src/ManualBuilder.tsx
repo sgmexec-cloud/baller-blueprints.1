@@ -31,7 +31,7 @@ import { ProfileModal } from '@/components/builder/ProfileModal';
 import { PreviewBanner } from '@/components/builder/PreviewBanner';
 import { FacilityPlanCard } from '@/components/builder/FacilityPlanCard';
 import { PriorityReportCard } from '@/components/builder/PriorityReportCard';
-import { CLUB_BUDGETS } from '@/constants/builderData';
+import { CLUB_BUDGETS, STAT_GROUPS } from '@/constants/builderData';
 
 // PHASE 4 CUSTOM HOOK
 import { useBuilderLogic } from '@/hooks/useBuilderLogic';
@@ -173,9 +173,10 @@ export default function ManualBuilder() {
 
   const [isSharing, setIsSharing] = useState(false);
 
-  const getShareStats = (): Record<string, number> => {
-    if (!currentStats) return {};
-    if (viewMode !== 'raw' || !serverArchetypes?.[archetype]) return currentStats;
+  // Raw stats = archetype base + the points the player invested (no height/weight, facility or mastery boosts).
+  // Anyone can replicate these.
+  const getRawStats = (): Record<string, number> => {
+    if (!serverArchetypes?.[archetype]) return {};
     const baseObj = serverArchetypes[archetype].base;
     const raw: Record<string, number> = {};
     for (const stat in baseObj) {
@@ -186,10 +187,37 @@ export default function ManualBuilder() {
     return raw;
   };
 
+  // PAC / SHO / PAS / DRI / DEF / PHY from any stat map (rounded average of each group, same as the builder)
+  const faceFrom = (s: Record<string, number>) => {
+    const avg = (g: string[]) =>
+      Math.round(g.reduce((sum, st) => sum + (s[st] ?? 70), 0) / g.length);
+    return {
+      pac: avg(STAT_GROUPS['Pace']),
+      sho: avg(STAT_GROUPS['Shooting']),
+      pas: avg(STAT_GROUPS['Passing']),
+      dri: avg(STAT_GROUPS['Dribbling']),
+      def: avg(STAT_GROUPS['Defending']),
+      phy: avg(STAT_GROUPS['Physical']),
+    };
+  };
+
   const handleShareBuild = async () => {
     if (!currentStats || isSharing) return;
     setIsSharing(true);
     try {
+      // The top face boxes always show both numbers (boosted large, raw small).
+      // The six lower panels, position chips and OVR follow the mode chosen on the Attributes tab.
+      const isRaw = viewMode === 'raw';
+      const rawStats = getRawStats();
+      const shareStats = isRaw ? rawStats : currentStats;
+      const rawFace = faceFrom(rawStats);
+
+      const sharePositions = recommendedPositions.map((pos) => ({
+        pos,
+        ovr: calculateOVR(shareStats, pos),
+      }));
+      const shareOvr = activePosition ? calculateOVR(shareStats, activePosition) : 0;
+
       await shareBuildImage({
         archetype,
         level,
@@ -198,11 +226,12 @@ export default function ManualBuilder() {
         smLevel,
         wfLevel,
         position: activePosition,
-        ovr: finalOvr,
-        positionRatings,
-        faceStats,
-        stats: getShareStats(),
-        statsMode: viewMode === 'raw' ? 'raw' : 'boosted',
+        ovr: shareOvr > 0 ? shareOvr : finalOvr,
+        positionRatings: sharePositions,
+        faceStats,               // always boosted (same as the app)
+        rawFaceStats: rawFace,   // raw, shown small under each boosted number
+        stats: shareStats,
+        statsMode: isRaw ? 'raw' : 'boosted',
         playstylePlus: [sig1.name, sig2.name].filter((p) => p && p !== 'None').map(String),
         playstyles: equippedPlaystyles.filter(Boolean),
         facilityPlaystyles: [fac1, fac2].filter(Boolean).map(String),
