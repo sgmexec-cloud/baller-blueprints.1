@@ -3,8 +3,13 @@ import {
   getArchetypeProfiles,
   getPlaystyles,
   getSpecialisations,
-  getCostDict,
 } from "./csvLoader";
+import { UPGRADE_COSTS } from "./data27/upgradeCosts";
+import {
+  ARCH_PHYSICALS,
+  ARCHETYPE_STAR_CAPS,
+  STAR_UPGRADE_COSTS,
+} from "../client/src/constants/archetypeData";
 import {
   ScoutingBlueprint,
   AttributePriorities,
@@ -19,7 +24,7 @@ import {
 import { rolesToPositions } from "./positionMap";
 import { FutCard } from "./futCards";
 
-function normAttr(s: string): string {
+export function normAttr(s: string): string {
   if (!s) return "";
   let n = s.replace(/[^a-zA-Z0-9]/g, "").toLowerCase();
   if (n.startsWith("att") && n.includes("pos")) return "attackpositioning";
@@ -34,7 +39,38 @@ function normAttr(s: string): string {
   return n;
 }
 
-const stripPlus = (s: string) => normAttr(String(s || "").replace(/\+/g, ""));
+// Normalised stat key -> exact stat name used in FC27_UPGRADE_COSTS.csv
+const CSV_STAT_MAP: Record<string, string> = {
+  acceleration: "Acceleration",
+  sprintspeed: "Sprint Speed",
+  attackpositioning: "Att. Position",
+  finishing: "Finishing",
+  shotpower: "Shot Power",
+  longshots: "Long Shots",
+  volleys: "Volleys",
+  penalties: "Penalties",
+  vision: "Vision",
+  crossing: "Crossing",
+  fkaccuracy: "FK Acc.",
+  shortpassing: "Short Pass",
+  longpassing: "Long Pass",
+  curve: "Curve",
+  agility: "Agility",
+  balance: "Balance",
+  reactions: "Reactions",
+  ballcontrol: "Ball Control",
+  dribbling: "Dribbling",
+  composure: "Composure",
+  interceptions: "Interceptions",
+  headingaccuracy: "Heading Acc.",
+  defawareness: "Def. Aware",
+  standingtackle: "Stand Tackle",
+  slidingtackle: "Slide Tackle",
+  jumping: "Jumping",
+  stamina: "Stamina",
+  strength: "Strength",
+  aggression: "Aggression",
+};
 
 // Facility/CSV names can differ slightly from FUT card names ("Aerial" vs "Aerial Fortress")
 function canonPlaystyle(name: string): string {
@@ -48,25 +84,6 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
-// Synced with client/src/constants/archetypeData.ts
-const ARCH_PHYSICALS: Record<
-  string,
-  { baseH: number; minH: number; maxH: number; baseW: number; minW: number; maxW: number; type: "DEF" | "MID_ATT" | "GK" }
-> = {
-  "Progressor":     { baseH: 186, minH: 177, maxH: 195, baseW: 85, minW: 75, maxW: 95,  type: "DEF" },
-  "Boss":           { baseH: 188, minH: 180, maxH: 196, baseW: 90, minW: 80, maxW: 100, type: "DEF" },
-  "Disruptor":      { baseH: 178, minH: 168, maxH: 188, baseW: 75, minW: 65, maxW: 85,  type: "DEF" },
-  "Marauder":       { baseH: 178, minH: 168, maxH: 188, baseW: 75, minW: 65, maxW: 85,  type: "DEF" },
-  "Recycler":       { baseH: 182, minH: 172, maxH: 192, baseW: 75, minW: 65, maxW: 85,  type: "MID_ATT" },
-  "Maestro":        { baseH: 175, minH: 162, maxH: 188, baseW: 75, minW: 65, maxW: 85,  type: "MID_ATT" },
-  "Creator":        { baseH: 175, minH: 162, maxH: 188, baseW: 75, minW: 65, maxW: 85,  type: "MID_ATT" },
-  "Spark":          { baseH: 175, minH: 162, maxH: 188, baseW: 70, minW: 60, maxW: 80,  type: "MID_ATT" },
-  "Magician":       { baseH: 175, minH: 162, maxH: 188, baseW: 70, minW: 60, maxW: 80,  type: "MID_ATT" },
-  "Finisher":       { baseH: 177, minH: 164, maxH: 190, baseW: 80, minW: 70, maxW: 90,  type: "MID_ATT" },
-  "Target":         { baseH: 186, minH: 177, maxH: 195, baseW: 90, minW: 80, maxW: 100, type: "MID_ATT" },
-  "Target Forward": { baseH: 186, minH: 177, maxH: 195, baseW: 90, minW: 80, maxW: 100, type: "MID_ATT" },
-};
-
 // Matches getModifier in client/src/utils/builderUtils.ts
 function getBodyStepModifier(current: number, base: number, step: number): number {
   const diff = current - base;
@@ -75,10 +92,21 @@ function getBodyStepModifier(current: number, base: number, step: number): numbe
   return diff > 0 ? magnitude : -magnitude;
 }
 
-function computePhysicalBoostsFor(archetype: string, heightCm: number, weightKg: number): Record<string, number> {
+function computePhysicalBoostsFor(
+  archetype: string,
+  heightCm: number,
+  weightKg: number
+): Record<string, number> {
   const bounds = ARCH_PHYSICALS[archetype] ?? ARCH_PHYSICALS["Maestro"];
   const hMod = getBodyStepModifier(heightCm, bounds.baseH, 4);
   const wMod = getBodyStepModifier(weightKg, bounds.baseW, 8);
+  if (bounds.type === "GK") {
+    return {
+      sprintspeed: hMod - wMod,
+      strength: hMod + wMod,
+      acceleration: -hMod - wMod,
+    };
+  }
   return {
     jumping: hMod + wMod,
     sprintspeed: hMod - wMod,
@@ -88,31 +116,6 @@ function computePhysicalBoostsFor(archetype: string, heightCm: number, weightKg:
     balance: -hMod + wMod,
   };
 }
-
-// ── Skill Moves / Weak Foot AP pricing ──────────────────────────────────────
-const STAR_UPGRADE_COSTS: Record<string, number[]> = {
-  star0: [0, 0, 5, 10, 25, 40],
-  star1: [0, 0, 8, 15, 25, 40],
-  star2: [0, 0, 10, 10, 20, 35],
-  star3: [0, 0, 10, 20, 35, 50],
-  star4: [0, 0, 10, 8, 15, 25],
-};
-
-type StarCap = { min: number; max: number; tier: string };
-const ARCHETYPE_STAR_CAPS: Record<string, { sm: StarCap; wf: StarCap }> = {
-  "Progressor":     { sm: { min: 2, max: 4, tier: "star2" }, wf: { min: 3, max: 4, tier: "star1" } },
-  "Boss":           { sm: { min: 2, max: 3, tier: "star0" }, wf: { min: 2, max: 4, tier: "star3" } },
-  "Disruptor":      { sm: { min: 2, max: 4, tier: "star2" }, wf: { min: 3, max: 5, tier: "star3" } },
-  "Marauder":       { sm: { min: 2, max: 5, tier: "star2" }, wf: { min: 3, max: 5, tier: "star1" } },
-  "Recycler":       { sm: { min: 2, max: 4, tier: "star4" }, wf: { min: 3, max: 5, tier: "star1" } },
-  "Maestro":        { sm: { min: 2, max: 5, tier: "star2" }, wf: { min: 3, max: 5, tier: "star1" } },
-  "Creator":        { sm: { min: 2, max: 5, tier: "star2" }, wf: { min: 3, max: 5, tier: "star1" } },
-  "Spark":          { sm: { min: 3, max: 5, tier: "star4" }, wf: { min: 3, max: 5, tier: "star1" } },
-  "Magician":       { sm: { min: 3, max: 5, tier: "star2" }, wf: { min: 3, max: 5, tier: "star1" } },
-  "Finisher":       { sm: { min: 3, max: 5, tier: "star4" }, wf: { min: 3, max: 5, tier: "star3" } },
-  "Target":         { sm: { min: 2, max: 5, tier: "star4" }, wf: { min: 2, max: 5, tier: "star3" } },
-  "Target Forward": { sm: { min: 2, max: 5, tier: "star4" }, wf: { min: 2, max: 5, tier: "star3" } },
-};
 
 function starCostBetween(tier: string, minLevel: number, targetLevel: number): number {
   const costs = STAR_UPGRADE_COSTS[tier];
@@ -125,7 +128,13 @@ function starCostBetween(tier: string, minLevel: number, targetLevel: number): n
 export function resolveCardStars(
   card: FutCard,
   archetype: string
-): { skillMoves: number; weakFoot: number; skillMovesCost: number; weakFootCost: number; totalCost: number } | null {
+): {
+  skillMoves: number;
+  weakFoot: number;
+  skillMovesCost: number;
+  weakFootCost: number;
+  totalCost: number;
+} | null {
   const key = Object.keys(ARCHETYPE_STAR_CAPS).find((k) => normAttr(k) === normAttr(archetype));
   if (!key) return null;
   const caps = ARCHETYPE_STAR_CAPS[key];
@@ -133,23 +142,29 @@ export function resolveCardStars(
   const weakFoot = clamp(card.weakFoot, caps.wf.min, caps.wf.max);
   const skillMovesCost = starCostBetween(caps.sm.tier, caps.sm.min, skillMoves);
   const weakFootCost = starCostBetween(caps.wf.tier, caps.wf.min, weakFoot);
-  return { skillMoves, weakFoot, skillMovesCost, weakFootCost, totalCost: skillMovesCost + weakFootCost };
+  return {
+    skillMoves,
+    weakFoot,
+    skillMovesCost,
+    weakFootCost,
+    totalCost: skillMovesCost + weakFootCost,
+  };
 }
 
 // ── Positional Attribute & PlayStyle Priority Weights ───────────────────────
 const POSITION_OVR_WEIGHTS: Record<string, Record<string, number>> = {
-  ST:  { finishing: 0.18, shotpower: 0.10, dribbling: 0.10, ballcontrol: 0.10, sprintspeed: 0.08, acceleration: 0.08, reactions: 0.08, headingaccuracy: 0.08, shortpassing: 0.05, strength: 0.05 },
-  CF:  { finishing: 0.14, ballcontrol: 0.14, dribbling: 0.14, shortpassing: 0.10, vision: 0.08, shotpower: 0.08, acceleration: 0.07, sprintspeed: 0.07, reactions: 0.08 },
-  LW:  { dribbling: 0.16, ballcontrol: 0.14, acceleration: 0.12, sprintspeed: 0.12, crossing: 0.10, shortpassing: 0.08, finishing: 0.08, agility: 0.06, vision: 0.06 },
-  RW:  { dribbling: 0.16, ballcontrol: 0.14, acceleration: 0.12, sprintspeed: 0.12, crossing: 0.10, shortpassing: 0.08, finishing: 0.08, agility: 0.06, vision: 0.06 },
+  ST: { finishing: 0.18, shotpower: 0.10, dribbling: 0.10, ballcontrol: 0.10, sprintspeed: 0.08, acceleration: 0.08, reactions: 0.08, headingaccuracy: 0.08, shortpassing: 0.05, strength: 0.05 },
+  CF: { finishing: 0.14, ballcontrol: 0.14, dribbling: 0.14, shortpassing: 0.10, vision: 0.08, shotpower: 0.08, acceleration: 0.07, sprintspeed: 0.07, reactions: 0.08 },
+  LW: { dribbling: 0.16, ballcontrol: 0.14, acceleration: 0.12, sprintspeed: 0.12, crossing: 0.10, shortpassing: 0.08, finishing: 0.08, agility: 0.06, vision: 0.06 },
+  RW: { dribbling: 0.16, ballcontrol: 0.14, acceleration: 0.12, sprintspeed: 0.12, crossing: 0.10, shortpassing: 0.08, finishing: 0.08, agility: 0.06, vision: 0.06 },
   CAM: { shortpassing: 0.16, vision: 0.15, ballcontrol: 0.15, dribbling: 0.14, longpassing: 0.08, finishing: 0.07, reactions: 0.07, agility: 0.06, longshots: 0.05 },
-  CM:  { shortpassing: 0.16, longpassing: 0.13, ballcontrol: 0.13, vision: 0.12, dribbling: 0.09, stamina: 0.08, standingtackle: 0.07, interceptions: 0.07, reactions: 0.07 },
+  CM: { shortpassing: 0.16, longpassing: 0.13, ballcontrol: 0.13, vision: 0.12, dribbling: 0.09, stamina: 0.08, standingtackle: 0.07, interceptions: 0.07, reactions: 0.07 },
   CDM: { interceptions: 0.15, standingtackle: 0.15, defawareness: 0.14, shortpassing: 0.13, longpassing: 0.10, stamina: 0.08, strength: 0.07, ballcontrol: 0.07, aggression: 0.05 },
-  LM:  { dribbling: 0.15, crossing: 0.13, ballcontrol: 0.13, shortpassing: 0.11, acceleration: 0.10, sprintspeed: 0.10, stamina: 0.08, vision: 0.07, finishing: 0.06 },
-  RM:  { dribbling: 0.15, crossing: 0.13, ballcontrol: 0.13, shortpassing: 0.11, acceleration: 0.10, sprintspeed: 0.10, stamina: 0.08, vision: 0.07, finishing: 0.06 },
-  LB:  { slidingtackle: 0.13, standingtackle: 0.13, interceptions: 0.12, defawareness: 0.11, sprintspeed: 0.10, acceleration: 0.09, crossing: 0.09, stamina: 0.08, ballcontrol: 0.07 },
-  RB:  { slidingtackle: 0.13, standingtackle: 0.13, interceptions: 0.12, defawareness: 0.11, sprintspeed: 0.10, acceleration: 0.09, crossing: 0.09, stamina: 0.08, ballcontrol: 0.07 },
-  CB:  { defawareness: 0.17, standingtackle: 0.17, slidingtackle: 0.13, interceptions: 0.13, headingaccuracy: 0.10, strength: 0.10, jumping: 0.06, aggression: 0.06, shortpassing: 0.04 },
+  LM: { dribbling: 0.15, crossing: 0.13, ballcontrol: 0.13, shortpassing: 0.11, acceleration: 0.10, sprintspeed: 0.10, stamina: 0.08, vision: 0.07, finishing: 0.06 },
+  RM: { dribbling: 0.15, crossing: 0.13, ballcontrol: 0.13, shortpassing: 0.11, acceleration: 0.10, sprintspeed: 0.10, stamina: 0.08, vision: 0.07, finishing: 0.06 },
+  LB: { slidingtackle: 0.13, standingtackle: 0.13, interceptions: 0.12, defawareness: 0.11, sprintspeed: 0.10, acceleration: 0.09, crossing: 0.09, stamina: 0.08, ballcontrol: 0.07 },
+  RB: { slidingtackle: 0.13, standingtackle: 0.13, interceptions: 0.12, defawareness: 0.11, sprintspeed: 0.10, acceleration: 0.09, crossing: 0.09, stamina: 0.08, ballcontrol: 0.07 },
+  CB: { defawareness: 0.17, standingtackle: 0.17, slidingtackle: 0.13, interceptions: 0.13, headingaccuracy: 0.10, strength: 0.10, jumping: 0.06, aggression: 0.06, shortpassing: 0.04 },
 };
 
 const DEFENDING_PLAYSTYLES = new Set([
@@ -197,22 +212,36 @@ function getAttributeWeight(position: string, normStatKey: string): number {
   return 1 + (posTable[normStatKey] ?? 0) * 10;
 }
 
+// Small in-memory cache so repeated previews of the same card/budget don't re-run 11 solvers.
+const PREVIEW_CACHE_MAX = 500;
+const previewCache = new Map<string, { archetype: string; ranking?: ArchetypeRanking[] }>();
+
 /** Which archetype "Automatic" will pick for this card (same ranking the match uses). */
 export function previewArchetypeForCard(
   card: FutCard,
   opts?: ArchetypePickOptions
 ): { archetype: string; ranking?: ArchetypeRanking[] } {
   if (opts) {
+    const cacheKey = `${(card as any).id ?? card.position}|${opts.apBudget}|${opts.signatureSlots}|${opts.standardSlots}`;
+    const hit = previewCache.get(cacheKey);
+    if (hit) return hit;
+
     const ranking = rankArchetypesForCard(card, opts);
-    if (ranking.length) return { archetype: ranking[0].archetype, ranking: ranking.slice(0, 5) };
+    if (ranking.length) {
+      const result = { archetype: ranking[0].archetype, ranking: ranking.slice(0, 5) };
+      if (previewCache.size >= PREVIEW_CACHE_MAX) {
+        const oldest = previewCache.keys().next().value;
+        if (oldest !== undefined) previewCache.delete(oldest);
+      }
+      previewCache.set(cacheKey, result);
+      return result;
+    }
   }
   const best = scoreArchetypesForCard(card)[0];
   return { archetype: best?.archetype ?? "Maestro" };
 }
 
-/**
- * Fallback static scorer for all 11 outfield archetypes against a FUT card.
- */
+/** Fallback static scorer for all 11 outfield archetypes against a FUT card. */
 export function scoreArchetypesForCard(card: FutCard): Array<{ archetype: string; score: number }> {
   const profiles = getArchetypeProfiles("FC27");
   const allArch = getAllArchetypes("FC27");
@@ -234,11 +263,11 @@ export function scoreArchetypesForCard(card: FutCard): Array<{ archetype: string
     if (normA === "shotstopper" || normA === "sweeperkeeper") continue;
 
     let score = 0;
-
     const sigs = String(row.Signature_PlayStyles || "")
       .split(/[\/,]/)
       .map((s) => canonPlaystyle(s))
       .filter(Boolean);
+
     for (const sig of sigs) {
       if (cardPlusSet.has(sig)) score += 25;
       else if (cardAllSet.has(sig)) score += 12;
@@ -274,7 +303,10 @@ export function scoreArchetypesForCard(card: FutCard): Array<{ archetype: string
  * When FUT weight is missing (null), evaluates each weight modifier band (step = 8kg)
  * and chooses the weight band that minimizes weighted squared error on physical/agility/pace targets.
  */
-export function resolveCardPhysicals(card: FutCard, archetype: string): { heightCm: number; weightKg: number } {
+export function resolveCardPhysicals(
+  card: FutCard,
+  archetype: string
+): { heightCm: number; weightKg: number } {
   const bounds = ARCH_PHYSICALS[archetype] ?? {
     baseH: 175,
     minH: 162,
@@ -284,6 +316,7 @@ export function resolveCardPhysicals(card: FutCard, archetype: string): { height
     maxW: 85,
     type: "MID_ATT" as const,
   };
+
   const heightCm = clamp(card.heightCm ?? bounds.baseH, bounds.minH, bounds.maxH);
 
   if (card.weightKg !== null && Number.isFinite(card.weightKg)) {
@@ -294,7 +327,10 @@ export function resolveCardPhysicals(card: FutCard, archetype: string): { height
   const bandReps = new Map<number, number>();
   for (let w = bounds.minW; w <= bounds.maxW; w++) {
     const mod = getBodyStepModifier(w, bounds.baseW, 8);
-    if (!bandReps.has(mod) || Math.abs(w - bounds.baseW) < Math.abs(bandReps.get(mod)! - bounds.baseW)) {
+    if (
+      !bandReps.has(mod) ||
+      Math.abs(w - bounds.baseW) < Math.abs(bandReps.get(mod)! - bounds.baseW)
+    ) {
       bandReps.set(mod, w);
     }
   }
@@ -327,7 +363,11 @@ export function resolveCardPhysicals(card: FutCard, archetype: string): { height
       const deficit = Math.max(0, target - boostedBase);
       loss += w * deficit * deficit;
     }
-    if (loss < bestBandLoss || (loss === bestBandLoss && Math.abs(candidateW - bounds.baseW) < Math.abs(bestWeight - bounds.baseW))) {
+    if (
+      loss < bestBandLoss ||
+      (loss === bestBandLoss &&
+        Math.abs(candidateW - bounds.baseW) < Math.abs(bestWeight - bounds.baseW))
+    ) {
       bestBandLoss = loss;
       bestWeight = candidateW;
     }
@@ -336,10 +376,11 @@ export function resolveCardPhysicals(card: FutCard, archetype: string): { height
   return { heightCm, weightKg: bestWeight };
 }
 
-/**
- * Builds the ScoutingBlueprint metadata object for display and snapshot compatibility.
- */
-export function buildBlueprintFromCard(card: FutCard, archetype: string): {
+/** Builds the ScoutingBlueprint metadata object for display and snapshot compatibility. */
+export function buildBlueprintFromCard(
+  card: FutCard,
+  archetype: string
+): {
   blueprint: ScoutingBlueprint;
   priorities: AttributePriorities;
   physicals: { heightCm: number; weightKg: number };
@@ -442,8 +483,6 @@ interface AttemptParams {
   foundationBoosts: Record<string, number>;
   starsPrepaid?: boolean;
   facilityPlaystyles?: string[];
-  /** When true, computes this archetype's own physical modifiers instead of reusing another archetype's boosts */
-  useArchetypeOwnPhysicals?: boolean;
 }
 
 export interface ArchetypePickOptions {
@@ -483,7 +522,6 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
   }
 
   const ALL_ARCHETYPES = getAllArchetypes("FC27");
-  const COST_DICT = getCostDict("FC27");
   const PLAYSTYLES = getPlaystyles("FC27");
   const SPECIALISATIONS = getSpecialisations("FC27");
 
@@ -492,21 +530,29 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
     throw new Error(`Archetype "${archetype}" not found in FC27 data.`);
   }
 
-  const dictArchKey = Object.keys(COST_DICT).find((k) => normAttr(k) === normAttr(archetype));
-  const archCostDict = dictArchKey ? COST_DICT[dictArchKey] : {};
-
-  // Build normalized boosts map
-  const activeBoosts: Record<string, number> = {};
-  if (params.useArchetypeOwnPhysicals) {
-    const ownPhys = computePhysicalBoostsFor(archetype, physicals.heightCm, physicals.weightKg);
-    for (const [k, v] of Object.entries(ownPhys)) activeBoosts[k] = v;
-  } else {
-    for (const [k, v] of Object.entries(params.foundationBoosts || {})) {
-      activeBoosts[normAttr(k)] = (activeBoosts[normAttr(k)] || 0) + v;
-    }
+  // Same UPGRADE_COSTS dictionary and key rule as client/src/utils/builderUtils.ts
+  const normalizedArchKey = archetype.split(" ")[0].toLowerCase();
+  const archCostDict = (UPGRADE_COSTS as Record<string, Record<string, Record<number, number>>>)[
+    normalizedArchKey
+  ];
+  if (!archCostDict) {
+    // Fail loudly instead of pricing every stat at 999999 and returning an empty build.
+    throw new Error(
+      `No upgrade cost table for archetype "${archetype}" (key "${normalizedArchKey}"). Check FC27_UPGRADE_COSTS.csv / upgradeCosts.ts.`
+    );
   }
 
-  // Build normalized card attribute targets
+  // Normalized boosts map: masteries/facilities from params + resolved archetype physicals
+  const activeBoosts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(params.foundationBoosts || {})) {
+    activeBoosts[normAttr(k)] = (activeBoosts[normAttr(k)] || 0) + v;
+  }
+  const ownPhys = computePhysicalBoostsFor(archetype, physicals.heightCm, physicals.weightKg);
+  for (const [k, v] of Object.entries(ownPhys)) {
+    activeBoosts[k] = (activeBoosts[k] || 0) + v;
+  }
+
+  // Normalized card attribute targets
   const cardTargets: Record<string, number> = {};
   for (const [rawKey, val] of Object.entries(card.attributes || {})) {
     if (Number.isFinite(val)) cardTargets[normAttr(rawKey)] = val;
@@ -536,14 +582,15 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
 
     const base = parseInt(r["Base Value"], 10) || 70;
     const max = parseInt(r["Max Value"], 10) || 99;
-    const dictAttrKey = Object.keys(archCostDict).find((k) => normAttr(k) === norm);
-    const levelCosts = dictAttrKey ? archCostDict[dictAttrKey] : {};
+
+    const csvStatName = CSV_STAT_MAP[norm] ?? attr;
+    const levelCosts = archCostDict[csvStatName] ?? {};
 
     const prices: number[] = [];
     const cumulative: number[] = [];
     let sum = 0;
     for (let v = base; v <= max; v++) {
-      const stepCost = v === base ? 0 : levelCosts?.[v] ?? 1;
+      const stepCost = v === base ? 0 : levelCosts[v] ?? 999999;
       prices[v] = stepCost;
       sum += stepCost;
       cumulative[v] = sum;
@@ -587,13 +634,14 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
       ]
         .filter(([a, v]) => a && v)
         .map(([a, v]) => ({ norm: normAttr(String(a)), val: parseInt(String(v), 10) }));
-
       return { ...d, csvName: String(def.Playstyle).trim(), reqs };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
   // Candidate Specializations for this archetype (baseline null + any spec whose PS+ matches the card)
-  const archSpecs = SPECIALISATIONS.filter((s: any) => normAttr(s.Archetype) === normAttr(archetype))
+  const archSpecs = SPECIALISATIONS.filter(
+    (s: any) => normAttr(s.Archetype) === normAttr(archetype)
+  )
     .map((s: any) => {
       const reqs = [
         [s.Attr1, s.Val1],
@@ -608,10 +656,14 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
         reqs,
       };
     })
-    .filter((s) => s.name && s.psPlus && s.reqs.length > 0 && desiredMap.has(canonPlaystyle(s.psPlus)));
+    .filter(
+      (s) =>
+        s.name && s.psPlus && s.reqs.length > 0 && desiredMap.has(canonPlaystyle(s.psPlus))
+    );
 
   const sigNames = String(
-    getArchetypeProfiles("FC27").find((a: any) => normAttr(a.Archetype) === normAttr(archetype))?.Signature_PlayStyles || ""
+    getArchetypeProfiles("FC27").find((a: any) => normAttr(a.Archetype) === normAttr(archetype))
+      ?.Signature_PlayStyles || ""
   )
     .split(/[\/,]/)
     .map((s) => s.trim())
@@ -674,7 +726,9 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
     const pool = parsedPlaystyleDefs.filter((p) => !activeStyles.has(p.canon));
 
     while (equippedCustom.length < params.standardSlots && pool.length > 0) {
-      pool.sort((a, b) => reqCost(a.reqs) - reqCost(b.reqs) || Number(b.plus) - Number(a.plus));
+      pool.sort(
+        (a, b) => reqCost(a.reqs) - reqCost(b.reqs) || Number(b.plus) - Number(a.plus)
+      );
       const candidate = pool.shift()!;
       if (purchaseReqs(candidate.reqs)) {
         equippedCustom.push(candidate.csvName);
@@ -696,12 +750,15 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
         if (r.weight <= 0) continue;
         const curRaw = rawValues[r.norm];
         if (curRaw >= r.max) continue;
+
         const stepPrice = r.prices[curRaw + 1];
-        if (!Number.isFinite(stepPrice) || apSpent + stepPrice > attributeBudget) continue;
+        if (!Number.isFinite(stepPrice) || stepPrice >= 999999 || apSpent + stepPrice > attributeBudget)
+          continue;
 
         const now = inGame(r);
         const next = Math.min(99, now + 1);
         const sqGain = r.weight * ((r.target - now) ** 2 - (r.target - next) ** 2);
+
         if (sqGain > 0) {
           const eff = sqGain / Math.max(stepPrice, 1);
           if (eff > bestEfficiency) {
@@ -723,7 +780,6 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
       const diff = r.target - inGame(r);
       totalError += r.weight * diff * diff;
     }
-
     for (const d of priorityDesired) {
       const hasBase = activeStyles.has(d.canon);
       const hasPlus = Boolean(activeStyles.get(d.canon));
@@ -761,10 +817,11 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
   // Package into MathEngineResult so downstream UI and snapshots work without changes
   const stats: StatResult[] = rows.map((r) => {
     const rawFinal = bestBranch.rawValues[r.norm];
-    const pointsAdded = rawFinal - r.base;
     const spent = r.cumulative[rawFinal] ?? 0;
     const cat =
-      Object.entries(ATTR_CATEGORIES).find(([, list]) => list.some((a) => normAttr(a) === r.norm))?.[0] ?? "Other";
+      Object.entries(ATTR_CATEGORIES).find(([, list]) =>
+        list.some((a) => normAttr(a) === r.norm)
+      )?.[0] ?? "Other";
     return {
       attribute: r.attr,
       base: r.base,
@@ -823,6 +880,7 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
     chosenSpec: bestBranch.spec,
     chosenSpecSwapIdx: bestBranch.spec ? bestBranch.replaceIdx : -1,
     totalError: bestBranch.totalError,
+    effectiveBoosts: activeBoosts,
   };
 }
 
@@ -833,29 +891,36 @@ function similarityOf(
 ): number {
   let weightedShortfall = 0;
   let totalWeight = 0;
+
   for (const attr of STANDARD_ATTRS) {
     const norm = normAttr(attr);
     const w = getAttributeWeight(card.position, norm);
     if (w <= 0) continue;
+
     const cardValue = card.attributes[attr] ?? 70;
     const statRow = engineResult.stats.find((st) => normAttr(st.attribute) === norm);
     const boost = Object.entries(boosts).find(([k]) => normAttr(k) === norm)?.[1] ?? 0;
     const shortfall = Math.max(0, cardValue - Math.min(99, (statRow?.final ?? 70) + boost));
+
     weightedShortfall += shortfall * w;
     totalWeight += w;
   }
+
   const avgWeightedShortfall = weightedShortfall / Math.max(totalWeight, 1);
   return Math.max(0, Math.min(100, 100 - avgWeightedShortfall * 4));
 }
 
-/**
- * Evaluates all 11 outfield archetypes with the weighted solver and ranks them.
- */
-export function rankArchetypesForCard(card: FutCard, opts: ArchetypePickOptions): ArchetypeRanking[] {
+/** Evaluates all 11 outfield archetypes with the weighted solver and ranks them. */
+export function rankArchetypesForCard(
+  card: FutCard,
+  opts: ArchetypePickOptions
+): ArchetypeRanking[] {
   const profiles = getArchetypeProfiles("FC27");
   const cardPlus = new Set(card.playstylePlus.map(canonPlaystyle));
   const cardAll = new Set([...card.playstylePlus, ...card.playstyles].map(canonPlaystyle));
-  const cardPositions = new Set([card.position, ...card.altPositions].map((pos) => pos.toUpperCase()));
+  const cardPositions = new Set(
+    [card.position, ...card.altPositions].map((pos) => pos.toUpperCase())
+  );
 
   const seen = new Set<string>();
   const out: ArchetypeRanking[] = [];
@@ -875,11 +940,9 @@ export function rankArchetypesForCard(card: FutCard, opts: ArchetypePickOptions)
         foundationBoosts: {},
         starsPrepaid: false,
         facilityPlaystyles: [],
-        useArchetypeOwnPhysicals: true,
       });
 
-      const ownBoosts = computePhysicalBoostsFor(name, attempt.physicals.heightCm, attempt.physicals.weightKg);
-      const similarity = similarityOf(card, attempt.engineResult, ownBoosts);
+      const similarity = similarityOf(card, attempt.engineResult, attempt.effectiveBoosts);
 
       let signatureBonus = 0;
       for (const sig of String(row.Signature_PlayStyles || "")
@@ -896,21 +959,29 @@ export function rankArchetypesForCard(card: FutCard, opts: ArchetypePickOptions)
       const playstylesUnlocked = attempt.engineResult.equippedPlaystyles?.length ?? 0;
 
       let positionBonus = 0;
-      const rec = rolesToPositions(row.Recommended_Positions).map((pos: string) => pos.toUpperCase());
+      const rec = rolesToPositions(row.Recommended_Positions).map((pos: string) =>
+        pos.toUpperCase()
+      );
       if (rec[0] && cardPositions.has(rec[0])) positionBonus = 1.5;
       else if (rec.some((pos: string) => cardPositions.has(pos))) positionBonus = 0.75;
 
       let penalties = 0;
       const bounds = ARCH_PHYSICALS[name];
       if (bounds && card.heightCm != null) {
-        penalties += Math.max(0, bounds.minH - card.heightCm, card.heightCm - bounds.maxH) * 0.5;
+        penalties +=
+          Math.max(0, bounds.minH - card.heightCm, card.heightCm - bounds.maxH) * 0.5;
       }
       const stars = resolveCardStars(card, name);
       if (stars) {
-        penalties += (Math.abs(card.skillMoves - stars.skillMoves) + Math.abs(card.weakFoot - stars.weakFoot)) * 3;
+        penalties +=
+          (Math.abs(card.skillMoves - stars.skillMoves) +
+            Math.abs(card.weakFoot - stars.weakFoot)) *
+          3;
       }
 
-      const score = similarity + signatureBonus + playstylesUnlocked * 1.5 + positionBonus - penalties;
+      const score =
+        similarity + signatureBonus + playstylesUnlocked * 1.5 + positionBonus - penalties;
+
       out.push({
         archetype: name,
         score: Math.round(score * 10) / 10,
@@ -919,8 +990,8 @@ export function rankArchetypesForCard(card: FutCard, opts: ArchetypePickOptions)
         playstylesUnlocked,
         penalties: Math.round(penalties * 10) / 10,
       });
-    } catch {
-      // Skip invalid or missing archetype rows
+    } catch (err) {
+      console.warn(`[cardMatcher] Skipping archetype "${name}":`, (err as Error)?.message);
     }
   }
 
@@ -937,14 +1008,23 @@ export function matchFutCardToPro(params: {
   starsPrepaid?: boolean;
   facilityPlaystyles?: string[];
 }): CardMatchOutput {
-  const ranking = rankArchetypesForCard(params.card, {
-    apBudget: params.apBudget,
-    signatureSlots: params.signatureSlots,
-    standardSlots: params.standardSlots,
-  });
+  // Skip the expensive 11-archetype ranking when the archetype is already locked.
+  const ranking = params.forcedArchetype
+    ? []
+    : rankArchetypesForCard(params.card, {
+        apBudget: params.apBudget,
+        signatureSlots: params.signatureSlots,
+        standardSlots: params.standardSlots,
+      });
+
   const legacyScores = ranking.length ? [] : scoreArchetypesForCard(params.card);
-  const chosenArchetype = params.forcedArchetype || ranking[0]?.archetype || legacyScores[0]?.archetype || "Maestro";
-  const scores = ranking.length ? ranking.map((r) => ({ archetype: r.archetype, score: r.score })) : legacyScores;
+
+  const chosenArchetype =
+    params.forcedArchetype || ranking[0]?.archetype || legacyScores[0]?.archetype || "Maestro";
+
+  const scores = ranking.length
+    ? ranking.map((r) => ({ archetype: r.archetype, score: r.score }))
+    : legacyScores;
 
   const attempt = runArchetypeAttempt(params.card, chosenArchetype, {
     apBudget: params.apBudget,
@@ -953,7 +1033,6 @@ export function matchFutCardToPro(params: {
     foundationBoosts: params.foundationBoosts,
     starsPrepaid: params.starsPrepaid,
     facilityPlaystyles: params.facilityPlaystyles,
-    useArchetypeOwnPhysicals: Object.keys(params.foundationBoosts || {}).length === 0,
   });
 
   const {
@@ -965,13 +1044,20 @@ export function matchFutCardToPro(params: {
     engineResult,
     chosenSpec,
     chosenSpecSwapIdx,
+    effectiveBoosts,
   } = attempt;
 
   const playstyleFit = buildPlaystyleFit(blueprint);
+
   const specSwapIndex = chosenSpec
     ? chosenSpecSwapIdx >= 0
       ? chosenSpecSwapIdx
-      : pickSpecialisationSwap(chosenArchetype, params.signatureSlots, chosenSpec.psPlus, playstyleFit)
+      : pickSpecialisationSwap(
+          chosenArchetype,
+          params.signatureSlots,
+          chosenSpec.psPlus,
+          playstyleFit
+        )
     : -1;
 
   const resolvedSignatures = resolveSignaturePlaystyles(
@@ -983,16 +1069,11 @@ export function matchFutCardToPro(params: {
 
   const standardPlaystyles = engineResult.equippedPlaystyles?.slice(0, params.standardSlots) ?? [];
 
-  const effectiveBoosts =
-    Object.keys(params.foundationBoosts || {}).length > 0
-      ? params.foundationBoosts
-      : computePhysicalBoostsFor(chosenArchetype, physicals.heightCm, physicals.weightKg);
-
   let surplusPoints = 0;
   const comparison: CardStatComparisonRow[] = STANDARD_ATTRS.map((attr) => {
     const cardValue = params.card.attributes[attr] ?? 70;
     const statRow = engineResult.stats.find((s) => normAttr(s.attribute) === normAttr(attr));
-    const boost = Object.entries(effectiveBoosts).find(([k]) => normAttr(k) === normAttr(attr))?.[1] ?? 0;
+    const boost = effectiveBoosts[normAttr(attr)] ?? 0;
     const proValue = Math.min(99, (statRow?.final ?? 70) + boost);
     const diff = proValue - cardValue;
     if (diff > 0) surplusPoints += diff;
@@ -1002,7 +1083,9 @@ export function matchFutCardToPro(params: {
   const similarityScore = Math.round(similarityOf(params.card, engineResult, effectiveBoosts));
 
   const profiles = getArchetypeProfiles("FC27");
-  const archProfile = profiles.find((a: any) => normAttr(a.Archetype) === normAttr(chosenArchetype));
+  const archProfile = profiles.find(
+    (a: any) => normAttr(a.Archetype) === normAttr(chosenArchetype)
+  );
   const recommendedPositions = rolesToPositions(archProfile?.Recommended_Positions);
 
   return {
