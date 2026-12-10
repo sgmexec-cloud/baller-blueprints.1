@@ -17,6 +17,7 @@ import { makeScoutCacheKey, getCachedBlueprint, saveCachedBlueprint } from "../s
 import { pickArchetypeByScores } from "../archetypePick";
 import { searchFutCards, getFutCardById, getAvailableRarities, upsertFutCards, FutCard } from "../futCards";
 import { matchFutCardToPro, previewArchetypeForCard } from "../cardMatcher";
+import { resolveMatchLimits, sanitizeBoosts } from "../cardMatchLimits";
 import { TRPCError } from "@trpc/server";
 import fs from "fs/promises";
 import path from "path";
@@ -124,12 +125,10 @@ const cardsRouter = router({
     .query(async ({ input }) => {
       const card = await getFutCardById(input.cardId);
       if (!card) throw new TRPCError({ code: "NOT_FOUND", message: "Card not found." });
-      return previewArchetypeForCard(
-        card,
-        input.apBudget
-          ? { apBudget: input.apBudget, signatureSlots: input.signatureSlots ?? 2, standardSlots: input.standardSlots ?? 4 }
-          : undefined
-      );
+
+      // Clamp AP and derive slots server-side; results are also cached in cardMatcher.
+      const limits = input.apBudget ? await resolveMatchLimits(input.apBudget) : null;
+      return previewArchetypeForCard(card, limits ?? undefined);
     }),
 
   /** Metered (10 Free / 40 Premium / 100 Premium+ / Unlimited VIP & Owner): convert FUT card to Pro Clubs build */
@@ -138,11 +137,17 @@ const cardsRouter = router({
       cardId: z.string().min(1).max(120),
       forcedArchetype: z.string().optional(),
       apBudget: z.number().int().min(1).max(999999),
-      signatureSlots: z.number().int().min(0).max(4).default(2),
-      standardSlots: z.number().int().min(0).max(6).default(4),
-      foundationBoosts: z.record(z.string(), z.number()).optional().default({}),
+      // Kept for client compatibility but IGNORED: slots are derived from the progression CSV.
+      signatureSlots: z.number().int().min(0).max(4).optional(),
+      standardSlots: z.number().int().min(0).max(6).optional(),
+      foundationBoosts: z
+        .record(z.string().max(40), z.number())
+        .refine((o) => Object.keys(o).length <= 60, "Too many boosts")
+        .optional()
+        .default({}),
+      // Kept for client compatibility but IGNORED: star costs are always charged.
       starsPrepaid: z.boolean().optional(),
-      facilityPlaystyles: z.array(z.string().max(60)).max(8).optional().default([]),
+      facilityPlaystyles: z.array(z.string().max(60)).max(4).optional().default([]),
     }))
     .mutation(async ({ ctx, input }) => {
       const userId = Number((ctx.user as any).id);
@@ -170,6 +175,10 @@ const cardsRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Card not found." });
       }
 
+      // Server-authoritative AP / slots / boosts (done before reserving quota so a failure costs nothing)
+      const limits = await resolveMatchLimits(input.apBudget);
+      const foundationBoosts = sanitizeBoosts(input.foundationBoosts);
+
       const quota = await reserveCardMatch(userId, (ctx.user as any).tier);
       if (!quota.allowed) {
         throw new TRPCError({ code: "FORBIDDEN", message: "CARD_MATCH_LIMIT_REACHED" });
@@ -179,11 +188,11 @@ const cardsRouter = router({
         return matchFutCardToPro({
           card,
           forcedArchetype,
-          apBudget: input.apBudget,
-          signatureSlots: input.signatureSlots,
-          standardSlots: input.standardSlots,
-          foundationBoosts: input.foundationBoosts,
-          starsPrepaid: input.starsPrepaid,
+          apBudget: limits.apBudget,
+          signatureSlots: limits.signatureSlots,
+          standardSlots: limits.standardSlots,
+          foundationBoosts,
+          starsPrepaid: false,
           facilityPlaystyles: input.facilityPlaystyles,
         });
       } catch (err) {
