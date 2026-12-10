@@ -127,7 +127,8 @@ function starCostBetween(tier: string, minLevel: number, targetLevel: number): n
 
 export function resolveCardStars(
   card: FutCard,
-  archetype: string
+  archetype: string,
+  maxCost: number = Infinity
 ): {
   skillMoves: number;
   weakFoot: number;
@@ -138,8 +139,19 @@ export function resolveCardStars(
   const key = Object.keys(ARCHETYPE_STAR_CAPS).find((k) => normAttr(k) === normAttr(archetype));
   if (!key) return null;
   const caps = ARCHETYPE_STAR_CAPS[key];
-  const skillMoves = clamp(card.skillMoves, caps.sm.min, caps.sm.max);
-  const weakFoot = clamp(card.weakFoot, caps.wf.min, caps.wf.max);
+  // Stars are matched to the card FIRST (clamped only by what the archetype allows).
+  let skillMoves = clamp(Math.round(Number(card.skillMoves) || caps.sm.min), caps.sm.min, caps.sm.max);
+  let weakFoot = clamp(Math.round(Number(card.weakFoot) || caps.wf.min), caps.wf.min, caps.wf.max);
+  // Only if the AP allowance can't even cover the stars do we step them down (weak foot first, then skill moves).
+  while (
+    starCostBetween(caps.sm.tier, caps.sm.min, skillMoves) +
+      starCostBetween(caps.wf.tier, caps.wf.min, weakFoot) >
+    maxCost
+  ) {
+    if (weakFoot > caps.wf.min) weakFoot--;
+    else if (skillMoves > caps.sm.min) skillMoves--;
+    else break;
+  }
   const skillMovesCost = starCostBetween(caps.sm.tier, caps.sm.min, skillMoves);
   const weakFootCost = starCostBetween(caps.wf.tier, caps.wf.min, weakFoot);
   return {
@@ -512,7 +524,7 @@ export interface ArchetypeRanking {
 function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptParams) {
   const { blueprint, priorities, physicals } = buildBlueprintFromCard(card, archetype);
 
-  const starInfo = resolveCardStars(card, archetype);
+  const starInfo = resolveCardStars(card, archetype, params.starsPrepaid ? Infinity : params.apBudget);
   const starCost = params.starsPrepaid ? 0 : starInfo?.totalCost ?? 0;
   const attributeBudget = Math.max(0, params.apBudget - starCost);
 
@@ -785,6 +797,35 @@ function runArchetypeAttempt(card: FutCard, archetype: string, params: AttemptPa
       const hasPlus = Boolean(activeStyles.get(d.canon));
       if (!hasBase) totalError += 170;
       if (d.plus && !hasPlus) totalError += 400;
+    }
+
+    // 7. Use the full allowance. Card stats are matched first (steps 1-6); any AP still
+    // unspent goes into the stats this card cares about most, cheapest steps first,
+    // never past the stat's archetype max or 99 in game. Done AFTER totalError is
+    // computed so surplus spending can't skew the branch comparison.
+    for (let iter = 0; iter < 2000; iter++) {
+      let bestRow: SolverRow | null = null;
+      let bestScore = 0;
+
+      for (const r of rows) {
+        if (r.weight <= 0) continue;
+        const curRaw = rawValues[r.norm];
+        if (curRaw >= r.max || inGame(r) >= 99) continue;
+
+        const stepPrice = r.prices[curRaw + 1];
+        if (!Number.isFinite(stepPrice) || stepPrice >= 999999 || apSpent + stepPrice > attributeBudget)
+          continue;
+
+        const score = (r.weight * r.target) / Math.max(stepPrice, 1);
+        if (score > bestScore) {
+          bestScore = score;
+          bestRow = r;
+        }
+      }
+
+      if (!bestRow) break;
+      rawValues[bestRow.norm]++;
+      apSpent += bestRow.prices[rawValues[bestRow.norm]];
     }
 
     return {
