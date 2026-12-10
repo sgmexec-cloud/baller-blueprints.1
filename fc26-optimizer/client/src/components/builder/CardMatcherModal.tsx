@@ -287,13 +287,15 @@ export function CardMatcherModal({
       const archSignatures: string[] = serverArchetypes?.[guessArch]?.signatures ?? [];
       const isSignature = (ps: string) => archSignatures.some((sig) => samePlaystyle(sig, ps));
 
+      // Physicals are used ONLY to preview stats for facility planning here.
+      // The server resolves and applies the real height/weight boosts itself.
       const bounds = ARCH_PHYSICALS[guessArch] || ARCH_PHYSICALS['Finisher'];
       const hCm = Math.min(bounds.maxH, Math.max(bounds.minH, selectedCard.heightCm ?? bounds.baseH));
       const wKg = Math.min(bounds.maxW, Math.max(bounds.minW, selectedCard.weightKg ?? bounds.baseW));
       const hMod = getModifier(hCm, bounds.baseH, 4);
       const wMod = getModifier(wKg, bounds.baseW, 8);
 
-      const baseBoosts: Record<string, number> = {
+      const previewPhysicalBoosts: Record<string, number> = {
         ...masteryBoosts,
         Jumping: (masteryBoosts['Jumping'] || 0) + hMod + wMod,
         'Sprint Speed': (masteryBoosts['Sprint Speed'] || 0) + hMod - wMod,
@@ -311,7 +313,7 @@ export function CardMatcherModal({
         const currentInGame: Record<string, number> = {};
         const archBase = serverArchetypes?.[guessArch]?.base ?? {};
         for (const [stat, baseVal] of Object.entries(archBase)) {
-          currentInGame[stat] = Number(baseVal) + (baseBoosts[stat] || 0);
+          currentInGame[stat] = Number(baseVal) + (previewPhysicalBoosts[stat] || 0);
         }
         const cardStyles = [...(selectedCard.playstylePlus ?? []), ...(selectedCard.playstyles ?? [])];
         const cardPos = String(selectedCard.position || '').toUpperCase();
@@ -337,13 +339,15 @@ export function CardMatcherModal({
         aiFacilityPlaystyles = plan.playstylesGained;
       }
 
-      const fullBoosts: Record<string, number> = { ...baseBoosts };
+      // Send masteries + facilities ONLY. The server adds the exact resolved physical boosts itself,
+      // so including them here would double-count height/weight.
+      const nonPhysicalBoosts: Record<string, number> = { ...masteryBoosts };
       Object.entries(finalFacilities).forEach(([name, tier]) => {
         const fac = FACILITIES[name];
         if (fac) {
           const amt = fac.boosts[tier - 1];
           fac.stats.forEach((s) => {
-            fullBoosts[s] = (fullBoosts[s] || 0) + amt;
+            nonPhysicalBoosts[s] = (nonPhysicalBoosts[s] || 0) + amt;
           });
         }
       });
@@ -367,7 +371,7 @@ export function CardMatcherModal({
         apBudget,
         signatureSlots,
         standardSlots,
-        foundationBoosts: fullBoosts,
+        foundationBoosts: nonPhysicalBoosts,
         starsPrepaid: false,
         facilityPlaystyles,
       });
