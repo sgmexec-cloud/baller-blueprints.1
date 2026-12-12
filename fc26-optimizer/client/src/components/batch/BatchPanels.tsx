@@ -111,7 +111,7 @@ export const NewBatchForm: React.FC<NewBatchFormProps> = p => {
           className="w-full h-40 bg-[#131A2A] border border-[#26334A] rounded-xl p-3 text-xs text-[#F4F7FB] outline-none focus:border-[#4D8DFF] resize-none"
         />
         <p className="mt-1.5 text-[10px] text-[#8E9AAF] leading-relaxed">
-          Add a note after | for an era or role. Every build is level 55.{' '}
+          Add a note after | for an era or role. Every build is level 70.{' '}
           <span className={n > 0 ? 'text-[#21E6A4] font-bold' : ''}>{n} player{n === 1 ? '' : 's'}</span>
           {p.parsed.duplicates > 0 && ` · ${p.parsed.duplicates} repeated name${p.parsed.duplicates === 1 ? '' : 's'} ignored`}
           {p.parsed.overLimit > 0 && <span className="text-[#ff8a8a]"> · {p.parsed.overLimit} over the 100 limit, not included</span>}
@@ -425,7 +425,7 @@ const ItemRow: React.FC<{
           )}
           {(b.notes ?? []).length > 0 && <p className="text-[#facc15]">{(b.notes as string[]).join(' ')}</p>}
           <button onClick={onShareImages} disabled={imagesBusy} className="w-full py-2.5 rounded-lg border border-[#4D8DFF]/40 bg-[#192235] text-[#4D8DFF] text-[10px] font-black uppercase tracking-widest disabled:opacity-40">
-            {imagesBusy ? 'Drawing images…' : 'Share this player’s 3 images'}
+            {imagesBusy ? 'Drawing images…' : 'Share this player’s 4 images'}
           </button>
           <SocialEditor item={item} busy={socialBusy} onSave={onSaveSocial} onRegenerate={onRegenerateSocial} />
         </div>
@@ -467,11 +467,11 @@ export interface BatchViewProps {
   exportInfo: { ready: number; usingTemplate: number; skipped: number };
   exportNotice: string | null;
   onExportTitles: () => void;
-  /** Saves the player card, facilities and scout report images of every ticked player (ZIP files) */
+  /** Saves the boosted card, raw card, facilities and scout report images of every ticked player (ZIP files) */
   onDownloadImages: () => void;
-  /** e.g. "Drawing images 12 of 60…" while the images are being made, otherwise null */
+  /** e.g. "Drawing images 12 of 80…" while the images are being made, otherwise null */
   imageProgress: string | null;
-  /** Share (or download) the 3 images of one player */
+  /** Share (or download) the 4 images of one player */
   onShareImages: (item: BatchItemView) => void;
   /** The player whose images are being drawn right now */
   imagesBusyId: number | null;
@@ -482,7 +482,7 @@ export const BatchView: React.FC<BatchViewProps> = p => {
   const finished = s.done + s.failed;
   const pct = s.total > 0 ? Math.round((finished / s.total) * 100) : 0;
   const settingsLine = [
-    'Level 55',
+    `Level ${p.settings.level}`,
     p.settings.facilityMode === 'ai' ? `AI facilities (club ${p.settings.clubLevel})` : 'profile facilities',
     p.settings.masteriesMode === 'all' ? 'all masteries' : 'profile masteries',
     p.settings.buildStyle,
@@ -576,7 +576,7 @@ export const BatchView: React.FC<BatchViewProps> = p => {
         >
           <div className="text-[11px] font-black text-[#4D8DFF] uppercase tracking-wider">{p.imageProgress ?? 'Download images (ZIP)'}</div>
           <div className="text-[10px] text-[#8E9AAF] mt-0.5 leading-snug">
-            Three 4:5 images per player: player card, facilities, scout report. Ready for TikTok. Saved in ZIP files of 10 players.
+            Four 4:5 images per player: boosted card, raw card, facilities, scout report. Ready for TikTok. Saved in ZIP files of 10 players.
           </div>
         </button>
 
@@ -591,7 +591,7 @@ export const BatchView: React.FC<BatchViewProps> = p => {
 
         {p.exportNotice && <p className="text-[10px] text-[#21E6A4] leading-relaxed">{p.exportNotice}</p>}
         <p className="text-[10px] text-[#59657A] leading-relaxed">
-          The card image leaves the left side empty for the player photo. For the CSV, upload your player images to Canva and match each by the player_name column.
+          The card images leave the left side empty for the player photo. For the CSV, upload your player images to Canva and match each by the player_name column.
         </p>
       </div>
 
