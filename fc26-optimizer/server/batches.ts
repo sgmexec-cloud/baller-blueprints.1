@@ -90,7 +90,7 @@ const facilitiesSchema = z
   .refine(v => Object.keys(v).length <= 40, "Too many facilities");
 
 export const BatchSettingsSchema = z.object({
-  level: z.number().int().min(1).max(55).default(55),
+  level: z.number().int().min(1).max(70).default(70),
   facilityMode: z.enum(["ai", "keep"]).default("ai"),
   clubLevel: z.number().int().min(1).max(60).default(10),
   keptFacilities: facilitiesSchema.default({}),
