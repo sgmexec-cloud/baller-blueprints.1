@@ -1,13 +1,15 @@
 /**
- * The three 4:5 (1080x1350) images made for every finished batch player, drawn in the browser:
- *   card        the player card (the build screen's Share image, with the player's name; photo area left empty)
- *   facilities  the equipped facilities, their tiers, boosts and free PlayStyles
- *   scout       the scout report, the standout attributes and the PlayStyles
+ * The four 4:5 (1080x1350) images made for every finished batch player, drawn in the browser:
+ *   card-boosted  the player card with every boost counted (what the game shows), photo area left empty
+ *   card-raw      the same card using raw attributes only (base + the build's own points)
+ *   facilities    the equipped facilities, their tiers, boosts and free PlayStyles
+ *   scout         the scout report, the standout attributes and the PlayStyles
  * Plus a small ZIP writer (no packages) so every image can be saved in one file.
  */
-import { CLUB_BUDGETS } from '@/constants/builderData';
+import { CLUB_BUDGETS, STAT_GROUPS } from '@/constants/builderData';
 import { FACILITIES } from '@/constants/playstylesData';
 import { facilityBoosts } from '@/utils/aiBuildPipeline';
+import { calculateOVR } from '@/utils/ovrCalculator';
 import { factsFromItem, trimToSentence, type BuildFacts } from '@/utils/socialCopy';
 import {
   renderBuildImage, ensureFonts, loadImage, rrect, fitFont, ellipsize, drawContain, drawPills,
@@ -22,10 +24,13 @@ export interface ImageSourceItem {
   social?: any;
 }
 
-/** What the three images are drawn from */
+/** What the images are drawn from */
 export interface ImageSource {
   facts: BuildFacts;
+  /** The boosted card (every boost counted) */
   share: ShareBuildData;
+  /** The raw card (base + the build's own points), or null if this build has no raw attributes saved */
+  rawShare: ShareBuildData | null;
   equippedFacilities: Record<string, number>;
   clubLevel: number;
   apSaved: number | null;
@@ -45,6 +50,27 @@ function dedupeStyles(signatures: string[], regular: string[], facility: string[
   return { playstylePlus, playstyles, facilityPlaystyles };
 }
 
+/** The same card data, but with the raw attributes: face stats and overall are recalculated from them */
+function rawShareFrom(share: ShareBuildData, raw: Record<string, number>, positions: { pos: string }[]): ShareBuildData {
+  const avg = (g: string[]) => Math.round(g.reduce((s, k) => s + (raw[k] || 70), 0) / g.length);
+  const pac = avg(STAT_GROUPS['Pace']);
+  const sho = avg(STAT_GROUPS['Shooting']);
+  const pas = avg(STAT_GROUPS['Passing']);
+  const dri = avg(STAT_GROUPS['Dribbling']);
+  const def = avg(STAT_GROUPS['Defending']);
+  const phy = avg(STAT_GROUPS['Physical']);
+  const faceOvr = Math.round((pac + sho + pas + dri + def + phy) / 6) + 4;
+  const positionRatings = positions.map(p => ({ pos: p.pos, ovr: calculateOVR(raw, p.pos) }));
+  const top = positionRatings[0];
+  return {
+    ...share,
+    stats: raw,
+    faceStats: { pac, sho, pas, dri, def, phy, ovr: faceOvr },
+    positionRatings,
+    ovr: top && top.ovr > 0 ? top.ovr : faceOvr,
+  };
+}
+
 export function imageSourceFor(item: ImageSourceItem): ImageSource | null {
   const facts = factsFromItem(item);
   if (!facts) return null;
@@ -60,27 +86,35 @@ export function imageSourceFor(item: ImageSourceItem): ImageSource | null {
     facts.scoutSummary ||
     (typeof social?.description === 'string' ? social.description : '');
 
+  const share: ShareBuildData = {
+    playerName: facts.playerName,
+    archetype: facts.archetype,
+    level: typeof snap.level === 'number' ? snap.level : 70,
+    height: snap.height,
+    weight: snap.weight,
+    smLevel: snap.smLevel,
+    wfLevel: snap.wfLevel,
+    position: facts.position,
+    ovr: v.ovr,
+    positionRatings: Array.isArray(v.positionRatings) ? v.positionRatings : [],
+    faceStats: v.faceStats,
+    stats: v.boostedStats ?? {},
+    ...dedupeStyles((b.signatures ?? []).map(String), (snap.equippedPlaystyles ?? []).filter(Boolean).map(String),
+      Object.entries(equipped).filter(([, tier]) => tier === 3).map(([name]) => FACILITIES[name]?.playstyle).filter(Boolean) as string[]),
+    specialization: snap.equippedSpecialization ?? null,
+    apSpent: typeof v.spentAp === 'number' ? v.spentAp : 0,
+    apTotal: (typeof b.availableAp === 'number' ? b.availableAp : 0) + (typeof b.starCost === 'number' ? b.starCost : 0),
+  };
+
+  const raw = v.rawStats as Record<string, number> | undefined;
+  const rawShare = raw && Object.keys(raw).length > 0
+    ? rawShareFrom(share, raw, Array.isArray(v.positionRatings) ? v.positionRatings : [])
+    : null;
+
   return {
     facts,
-    share: {
-      playerName: facts.playerName,
-      archetype: facts.archetype,
-      level: typeof snap.level === 'number' ? snap.level : 55,
-      height: snap.height,
-      weight: snap.weight,
-      smLevel: snap.smLevel,
-      wfLevel: snap.wfLevel,
-      position: facts.position,
-      ovr: v.ovr,
-      positionRatings: Array.isArray(v.positionRatings) ? v.positionRatings : [],
-      faceStats: v.faceStats,
-      stats: v.boostedStats ?? {},
-      ...dedupeStyles((b.signatures ?? []).map(String), (snap.equippedPlaystyles ?? []).filter(Boolean).map(String),
-        Object.entries(equipped).filter(([, tier]) => tier === 3).map(([name]) => FACILITIES[name]?.playstyle).filter(Boolean) as string[]),
-      specialization: snap.equippedSpecialization ?? null,
-      apSpent: typeof v.spentAp === 'number' ? v.spentAp : 0,
-      apTotal: (typeof b.availableAp === 'number' ? b.availableAp : 0) + (typeof b.starCost === 'number' ? b.starCost : 0),
-    },
+    share,
+    rawShare,
     equippedFacilities: equipped,
     clubLevel: typeof snap.clubLevel === 'number' ? snap.clubLevel : 10,
     apSaved: typeof b.facilityPlan?.apSaved === 'number' ? b.facilityPlan.apSaved : null,
@@ -186,13 +220,19 @@ export function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth:
 const toBlob = (canvas: HTMLCanvasElement) =>
   new Promise<Blob>((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('Image export failed'))), 'image/png'));
 
-// ───────────────────────── image 1: the player card ─────────────────────────
+// ───────────────────────── images 1 and 2: the player cards ─────────────────────────
 
+/** The boosted card (every boost counted) */
 export function renderCardImage(src: ImageSource): Promise<Blob> {
   return renderBuildImage(src.share);
 }
 
-// ───────────────────────── image 2: facilities ─────────────────────────
+/** The raw card (base + the build's own points). Null if the build has no raw attributes saved. */
+export function renderRawCardImage(src: ImageSource): Promise<Blob> | null {
+  return src.rawShare ? renderBuildImage(src.rawShare) : null;
+}
+
+// ───────────────────────── image 3: facilities ─────────────────────────
 
 const TIER_STYLE: Record<number, { label: string; fill: string; stroke: string; text: string }> = {
   1: { label: 'TIER 1', fill: 'rgba(142,154,175,0.14)', stroke: C.muted, text: '#d5dcea' },
@@ -348,7 +388,7 @@ export async function renderFacilitiesImage(src: ImageSource): Promise<Blob> {
   return toBlob(canvas);
 }
 
-// ───────────────────────── image 3: scout report ─────────────────────────
+// ───────────────────────── image 4: scout report ─────────────────────────
 
 export async function renderScoutImage(src: ImageSource): Promise<Blob> {
   const { canvas, ctx } = await newPage();
@@ -440,18 +480,24 @@ export interface PlayerImages {
   files: { name: string; blob: Blob }[];
 }
 
-/** The three images for one finished player, named like busquets-card.png, busquets-facilities.png, busquets-scout.png */
+/**
+ * The images for one finished player: busquets-card-boosted.png, busquets-card-raw.png, busquets-facilities.png,
+ * busquets-scout.png. The raw card is left out if the saved build has no raw attributes (regenerate the player).
+ */
 export async function renderPlayerImages(item: ImageSourceItem): Promise<PlayerImages | null> {
   const src = imageSourceFor(item);
   if (!src) return null;
   const base = slug(src.facts.playerName);
-  return {
-    files: [
-      { name: `${base}-card.png`, blob: await renderCardImage(src) },
-      { name: `${base}-facilities.png`, blob: await renderFacilitiesImage(src) },
-      { name: `${base}-scout.png`, blob: await renderScoutImage(src) },
-    ],
-  };
+  const files: { name: string; blob: Blob }[] = [
+    { name: `${base}-card-boosted.png`, blob: await renderCardImage(src) },
+  ];
+  const rawBlob = renderRawCardImage(src);
+  if (rawBlob) files.push({ name: `${base}-card-raw.png`, blob: await rawBlob });
+  files.push(
+    { name: `${base}-facilities.png`, blob: await renderFacilitiesImage(src) },
+    { name: `${base}-scout.png`, blob: await renderScoutImage(src) },
+  );
+  return { files };
 }
 
 // ───────────────────────── ZIP (store only: PNGs are already compressed) ─────────────────────────
