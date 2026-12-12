@@ -226,7 +226,7 @@ export default function BatchPage() {
       const res: any = await createM.mutateAsync({
         name: name.trim() || defaultName(),
         settings: {
-          level: 55,
+          level: 70,
           facilityMode,
           clubLevel: keep ? profile?.clubLevel ?? clubLevel : clubLevel,
           keptFacilities: keep ? keptFacilities : {},
@@ -340,17 +340,18 @@ export default function BatchPage() {
     );
   };
 
-  /** Draw the 3 images for every ticked player and save them in ZIP files of 10 players (keeps phone memory low) */
+  /** Draw the 4 images for every ticked player and save them in ZIP files of 10 players (keeps phone memory low) */
   const downloadImages = async () => {
     if (!open || imageProgress !== null) return;
     const chosen = exportable(items);
     if (chosen.length === 0) { setExportNotice('Tick at least one finished player first.'); return; }
 
-    const total = chosen.length * 3;
+    const total = chosen.length * 4;
     const CHUNK = 10;
     let made = 0;
     let zips = 0;
     const skipped: string[] = [];
+    const noRaw: string[] = [];
     setExportNotice(null);
     try {
       for (let start = 0; start < chosen.length; start += CHUNK) {
@@ -360,6 +361,7 @@ export default function BatchPage() {
           await new Promise(r => setTimeout(r, 0)); // let the screen update between players
           const set = await renderPlayerImages(item);
           if (!set) { skipped.push(item.playerName); continue; }
+          if (set.files.length < 4) noRaw.push(item.playerName);
           files.push(...set.files);
           made += set.files.length;
         }
@@ -374,6 +376,7 @@ export default function BatchPage() {
       setExportNotice(
         `${made} image${made === 1 ? '' : 's'} saved in ${zips} ZIP file${zips === 1 ? '' : 's'}. Open the ZIP in your Files app, then add the images to TikTok.` +
           (zips > 1 ? ' If only one file downloaded, allow multiple downloads in Chrome.' : '') +
+          (noRaw.length > 0 ? ` No raw card (regenerate to get it): ${noRaw.join(', ')}.` : '') +
           (skipped.length > 0 ? ` Skipped (incomplete build): ${skipped.join(', ')}.` : '')
       );
     } catch (e) {
@@ -383,7 +386,7 @@ export default function BatchPage() {
     }
   };
 
-  /** One player: draw the 3 images and open the phone's share sheet (or download them) */
+  /** One player: draw the 4 images and open the phone's share sheet (or download them) */
   const shareImages = async (item: BatchItemView) => {
     if (imagesBusyId !== null) return;
     setImagesBusyId(item.id);
@@ -391,7 +394,7 @@ export default function BatchPage() {
       const set = await renderPlayerImages(item);
       if (!set) { setNotice(`${item.playerName}'s build is incomplete. Regenerate the player first.`); return; }
       const how = await shareOrDownload(set.files, `${item.playerName} FC27 build`);
-      if (how === 'downloaded') setNotice(`${item.playerName}: 3 images downloaded.`);
+      if (how === 'downloaded') setNotice(`${item.playerName}: ${set.files.length} images downloaded.`);
     } catch (e) {
       setNotice(`Could not draw the images for ${item.playerName}: ${friendlyError(e)}`);
     } finally {
