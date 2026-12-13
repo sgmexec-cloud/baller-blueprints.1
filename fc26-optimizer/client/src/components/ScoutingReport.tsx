@@ -226,14 +226,14 @@ export default function ScoutingReport({ blueprint }: Props) {
         )}
 
         {/* Standard Playstyles */}
-        <Section title="Standard Playstyles (8)">
+        <Section title={`Standard Playstyles (${blueprint.playstyles.length})`}>
           {blueprint.playstyles.map((ps) => (
             <PlaystyleRow key={ps.name} name={ps.name} requirements={ps.requirements} />
           ))}
         </Section>
 
         {/* Attribute Tiers */}
-        <Section title="Core Attributes (8)" accentColor="oklch(0.75 0.22 142)">
+        <Section title={`Core Attributes (${blueprint.coreAttributes.length})`} accentColor="oklch(0.75 0.22 142)">
           <div className="flex flex-wrap">
             {blueprint.coreAttributes.map((attr) => (
               <TierPill
@@ -247,7 +247,7 @@ export default function ScoutingReport({ blueprint }: Props) {
           </div>
         </Section>
 
-        <Section title="Secondary Attributes (12)" accentColor="oklch(0.65 0.20 230)">
+        <Section title={`Secondary Attributes (${blueprint.secondaryAttributes.length})`} accentColor="oklch(0.65 0.20 230)">
           <div className="flex flex-wrap">
             {blueprint.secondaryAttributes.map((attr) => (
               <TierPill
@@ -261,7 +261,7 @@ export default function ScoutingReport({ blueprint }: Props) {
           </div>
         </Section>
 
-        <Section title="Tertiary Attributes" accentColor="oklch(0.50 0.01 240)">
+        <Section title={`Tertiary Attributes (${blueprint.tertiaryAttributes.length})`} accentColor="oklch(0.50 0.01 240)">
           <div className="flex flex-wrap">
             {blueprint.tertiaryAttributes.map((attr) => (
               <TierPill
