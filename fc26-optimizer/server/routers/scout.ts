@@ -18,6 +18,7 @@ import { pickArchetypeByScores } from "../archetypePick";
 import { searchFutCards, getFutCardById, getAvailableRarities, upsertFutCards, FutCard } from "../futCards";
 import { matchFutCardToPro, previewArchetypeForCard } from "../cardMatcher";
 import { resolveMatchLimits, sanitizeBoosts } from "../cardMatchLimits";
+import { getScoutBrief } from "../scoutReport";
 import { TRPCError } from "@trpc/server";
 import fs from "fs/promises";
 import path from "path";
@@ -86,12 +87,6 @@ function logUsage(stage: string, tier: string, model: string, resp: any) {
     `[AI usage] ${stage} tier=${tier} model=${model} in=${u?.prompt_tokens ?? u?.input_tokens ?? "?"} out=${u?.completion_tokens ?? u?.output_tokens ?? "?"}`
   );
 }
-
-const CHIEF_SCOUT_PROMPT = `You are an elite professional football scout. Produce an objective, evidence-based scouting report based strictly on the player's ABSOLUTE PEAK/PRIME era. 
-If a player changed positions during their career, you MUST evaluate them based solely on their most famous, highest-performing role. 
-CRITICAL: You must explicitly define their 'Tactical Role' (e.g. Inverted Winger, Ball-Winning Midfielder, Target Man) to anchor the evaluation. 
-Describe observable football qualities (First Touch, Scanning, Decision Making, etc). Highlight stylistic limitations and weaknesses—what are they notoriously bad at? 
-Explicitly identify the player's 'Signature Weapon'—their most iconic, trademark footballing action or trait. Do NOT mention EA FC, FIFA, or specific attribute values. Describe behaviours so an AI can infer accurate attributes.`;
 
 const cardsRouter = router({
   /** Public card browser & search (no quota used to browse/preview cards) */
@@ -404,17 +399,13 @@ export const scoutRouter = router({
         const isProTier = quota.tier !== "free";
         const aiModel = isProTier ? "gpt-4o" : "gpt-4o-mini"; 
 
-        const stage1Response = await invokeLLM({
-          model: aiModel,
-          messages: [
-            { role: "system", content: CHIEF_SCOUT_PROMPT },
-            { role: "user", content: `Player Identity: ${input.playerIdentity}` }
-          ]
-        } as any);
-
-        logUsage("stage1", quota.tier, aiModel, stage1Response);
-        const hiddenScoutReport = stage1Response.choices[0]?.message?.content;
-        if (!hiddenScoutReport) throw new Error("Stage 1 LLM returned empty response");
+        // Stage 1 always uses the strong model and is cached per player,
+        // so every user gets the same scouting report for the same player.
+        const hiddenScoutReport = await getScoutBrief(input.playerIdentity, {
+          model: "gpt-4o",
+          rescout: input.rescout,
+          onResponse: (resp) => logUsage("stage1", quota.tier, "gpt-4o", resp),
+        });
 
         const context = getScoutingContext("FC27");
 
@@ -472,10 +463,12 @@ ${filterRules.join("\n")}
   - coreAttributes: EXACTLY 2-3 signature attributes (their absolute peak strengths).
   - secondaryAttributes: 3-4 strong supporting attributes.
   - tertiaryAttributes: 3-4 rounded attributes.
+- TIER MAPPING: The report grades traits with tiers. coreAttributes come from GENERATIONAL_SIGNATURE traits first, then ELITE_RELIABLE. secondaryAttributes come from ELITE_RELIABLE traits. tertiaryAttributes come from AVERAGE_FUNCTIONAL traits. NEVER put an attribute tied to a CLEAR_LIMITATION trait into core or secondary. Prefer playstyles tied to the signature weapon and the top-tier traits.
 - Output ONLY raw JSON.`;
 
         const stage2Response = await invokeLLM({
           model: aiModel,
+          temperature: 0,
           messages: [
             { role: "system", content: stage2SystemPrompt }, 
             { role: "user", content: `Translate this report into JSON:\n\n${hiddenScoutReport}` }
