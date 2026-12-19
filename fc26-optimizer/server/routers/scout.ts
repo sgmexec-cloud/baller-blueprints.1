@@ -8,6 +8,7 @@ import {
   getAllArchetypes 
 } from "../csvLoader";
 import { runMathEngine, ScoutingBlueprint, resolveSignaturePlaystyles, pickSpecialisationSwap, buildPlaystyleFit, USABILITY_FLOORS } from "../mathEngine27";
+import { getPlaystyleDescriptionsPromptBlock } from "../playstyleDescriptions27";
 import { rolesToPositions } from "../positionMap";
 import { reserveBuild, refundBuild, getQuota, resetBuilds, reserveCardMatch, refundCardMatch, getCardMatchQuota } from "../buildQuota";
 import { PREVIEW_COOKIE } from "../tierPreview";
@@ -410,6 +411,9 @@ export const scoutRouter = router({
         const stage2SystemPrompt = `You are the ultimate FC 27 Data Analyst. Translate the scout report into strict FC 27 JSON using ONLY this context:
 ${context}
 
+PLAYSTYLE DEFINITIONS (use these strictly when selecting & ranking PlayStyles):
+${getPlaystyleDescriptionsPromptBlock()}
+
 Your output MUST be a single raw JSON object that strictly matches this exact structure:
 {
   "scoutSummary": "...",
@@ -435,6 +439,7 @@ RULES:
 ${filterRules.join("\n")}
 - HEIGHT & WEIGHT: (Unless overridden above) You MUST provide an EXACT, definitive height (e.g., "178cm" or "5'10\"") and an EXACT weight (e.g., "72kg" or "158 lbs"). DO NOT provide ranges.
 - PLAYSTYLES & PRIORITY: You MUST generate EXACTLY 4 items in 'playstylePlus' and EXACTLY 16 items in 'playstyles'. You MUST order the 16 'playstyles' strictly by relevance and priority. Standard playstyles CANNOT duplicate the Archetype's Signature Playstyles.
+- PLAYSTYLE MATCHING: Match each PlayStyle strictly to its real-world definition above and the scout report's actual traits (e.g., use Precision Header for attacking aerial finishers and Aerial Fortress for defensive duelists; use Enforcer for physical ball-shielding attackers and Bruiser for physical tacklers; only pick Dead Ball, Chip Shot, or Long Throw if the report explicitly calls them a specialist at it).
 - SPECIALISATION (OPTIONAL, default is NONE): Find the specialisation listed for your chosen archetype in the context. Select it ONLY if BOTH are true:
   (a) its bonusPlaystylePlus appears in your 'playstylePlus' or your top 6 'playstyles', or matches the player's Signature Weapon; AND
   (b) at least 2/3 of its minimumAttributes are in your coreAttributes or secondaryAttributes.
