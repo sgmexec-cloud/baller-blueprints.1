@@ -121,7 +121,6 @@ const cardsRouter = router({
       const card = await getFutCardById(input.cardId);
       if (!card) throw new TRPCError({ code: "NOT_FOUND", message: "Card not found." });
 
-      // Clamp AP and derive slots server-side; results are also cached in cardMatcher.
       const limits = input.apBudget ? await resolveMatchLimits(input.apBudget) : null;
       return previewArchetypeForCard(card, limits ?? undefined);
     }),
@@ -132,7 +131,6 @@ const cardsRouter = router({
       cardId: z.string().min(1).max(120),
       forcedArchetype: z.string().optional(),
       apBudget: z.number().int().min(1).max(999999),
-      // Kept for client compatibility but IGNORED: slots are derived from the progression CSV.
       signatureSlots: z.number().int().min(0).max(4).optional(),
       standardSlots: z.number().int().min(0).max(6).optional(),
       foundationBoosts: z
@@ -140,7 +138,6 @@ const cardsRouter = router({
         .refine((o) => Object.keys(o).length <= 60, "Too many boosts")
         .optional()
         .default({}),
-      // Kept for client compatibility but IGNORED: star costs are always charged.
       starsPrepaid: z.boolean().optional(),
       facilityPlaystyles: z.array(z.string().max(60)).max(4).optional().default([]),
     }))
@@ -150,7 +147,6 @@ const cardsRouter = router({
         throw new TRPCError({ code: "UNAUTHORIZED", message: "Please log in to use Card Matcher." });
       }
 
-      // Resolve optional locked archetype BEFORE reserving quota (Paid feature)
       let forcedArchetype: string | null = null;
       if (input.forcedArchetype) {
         if (((ctx.user as any).tier ?? "free") === "free") {
@@ -170,7 +166,6 @@ const cardsRouter = router({
         throw new TRPCError({ code: "NOT_FOUND", message: "Card not found." });
       }
 
-      // Server-authoritative AP / slots / boosts (done before reserving quota so a failure costs nothing)
       const limits = await resolveMatchLimits(input.apBudget);
       const foundationBoosts = sanitizeBoosts(input.foundationBoosts);
 
@@ -209,16 +204,10 @@ const cardsRouter = router({
 });
 
 export const scoutRouter = router({
-  // Saved builds + global profile (trpc.scout.builds.*)
   builds: buildsRouter,
-
-  // Batch Build Generator: saved batches of AI builds (owner only) (trpc.scout.batches.*)
   batches: batchesRouter,
-
-  // FUT Card Matcher (trpc.scout.cards.*)
   cards: cardsRouter,
 
-  // ---------- PUBLIC: everything the Manual Builder needs (no account required) ----------
   getArchetypes: publicProcedure
     .query(async () => {
       try {
@@ -286,9 +275,6 @@ export const scoutRouter = router({
       }
     }),
 
-  // ---------- ACCOUNT REQUIRED: AI Auto-Build ----------
-
-  /** Who is logged in (or null). Returns ONLY safe fields: the user row also holds the login code. */
   me: publicProcedure
     .query(({ ctx }) => {
       const u = (ctx as any).user;
@@ -305,7 +291,6 @@ export const scoutRouter = router({
         : null;
     }),
 
-  /** OWNER ONLY: view the whole app as another plan. Use "owner" to switch back. */
   setPreviewTier: protectedProcedure
     .input(z.object({ tier: z.enum(["owner", "free", "premium", "premium_plus", "vip"]) }))
     .mutation(({ ctx, input }) => {
@@ -327,7 +312,6 @@ export const scoutRouter = router({
       return { tier: input.tier };
     }),
 
-  /** OWNER ONLY: zero my AI build counter so a plan's limit can be tested again. */
   resetMyBuildCounter: protectedProcedure
     .mutation(async ({ ctx }) => {
       if ((ctx.user as any).realTier !== "owner") {
@@ -337,7 +321,6 @@ export const scoutRouter = router({
       return { success: true };
     }),
 
-  /** How many AI builds the logged-in user has left this month (for the UI). */
   getQuota: protectedProcedure
     .query(async ({ ctx }) => {
       const userId = Number((ctx.user as any).id);
@@ -399,8 +382,6 @@ export const scoutRouter = router({
         const isProTier = quota.tier !== "free";
         const aiModel = isProTier ? "gpt-4o" : "gpt-4o-mini"; 
 
-        // Stage 1 always uses the strong model and is cached per player,
-        // so every user gets the same scouting report for the same player.
         const hiddenScoutReport = await getScoutBrief(input.playerIdentity, {
           model: "gpt-4o",
           rescout: input.rescout,
@@ -560,6 +541,7 @@ ${filterRules.join("\n")}
       standardSlots: z.number().int().optional(),
       preferredAttributes: z.array(z.string()).optional(),
       foundationBoosts: z.record(z.string(), z.number()).optional().default({}),
+      facilityBoosts: z.record(z.string(), z.number()).optional().default({}),
       starsPrepaid: z.boolean().optional(),
       attributePriorities: AttributePrioritiesSchema.optional(),
       buildStyle: z.enum(["balanced", "authentic"]).optional()
@@ -618,7 +600,13 @@ ${filterRules.join("\n")}
         customSlots, 
         input.preferredAttributes || [], 
         input.foundationBoosts,
-        { starsPrepaid: input.starsPrepaid, priorities, signatureUpgrades, floors: input.buildStyle === "authentic" ? undefined : USABILITY_FLOORS }
+        {
+          starsPrepaid: input.starsPrepaid,
+          priorities,
+          signatureUpgrades,
+          floors: input.buildStyle === "authentic" ? undefined : USABILITY_FLOORS,
+          facilityBoosts: input.facilityBoosts,
+        }
       );
 
       let earnedSpecPlaystyle: string | undefined = undefined;
