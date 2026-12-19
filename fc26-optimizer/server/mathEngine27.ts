@@ -44,6 +44,10 @@ export const STANDARD_ATTRS = [
 // Skill Moves / Weak Foot are paid for separately (stars-first) and are never part of the attribute pool
 const STAR_KEYS = new Set(['skillmoves', 'weakfoot']);
 
+// AI builds never spend AP on these unless a PlayStyle or Specialisation requires them
+// (and only the bare minimum required to unlock it, with no additional AP spent afterwards)
+const AI_LOCKED_KEYS = new Set(['attackpositioning', 'defawareness']);
+
 /**
  * Attribute Priorities (tier-gated on the server).
  * All attribute values are IN-GAME values (they include height/weight, facility and mastery boosts).
@@ -215,6 +219,7 @@ export function runMathEngine(
     else attrNames.push(attr);
   }
   const allNames = [...attrNames, ...starNames];
+  let allowAiLocked = true; // true only during PlayStyle & Specialisation requirement unlocks
 
   let remainingAP = apBudget;
 
@@ -280,6 +285,7 @@ export function runMathEngine(
   function upgradeOne(attr: string, hardCap: number = 99): boolean {
     const matched = matchAttr(attr, allNames);
     if (!matched) return false;
+    if (!allowAiLocked && AI_LOCKED_KEYS.has(normAttr(matched))) return false;
     const s = stats[matched];
     
     if (s.current >= Math.min(s.max, hardCap, userCeiling(matched))) return false;
@@ -407,6 +413,9 @@ export function runMathEngine(
     }
   }
 
+  // Lock Attack Positioning & Def Awareness for all remaining phases
+  allowAiLocked = false;
+
   // PRIORITIES, step 1: chase the user's minimum targets, cheapest first
   if (hasPriorities) {
     const mins = Object.entries(userMin)
@@ -532,7 +541,7 @@ export function runMathEngine(
       let best: string | null = null;
       let bestScore = 0;
       for (const a of attrNames) {
-        if (excluded.has(a)) continue;
+        if (excluded.has(a) || AI_LOCKED_KEYS.has(normAttr(a))) continue;
         const uw = userWeights[a];
         const rp = rolePrior.get(a);
         const w = uw ?? rp?.w ?? 0;
@@ -562,6 +571,7 @@ export function runMathEngine(
   const spilloverPool: { attr: string; cap: number }[] = [];
   
   const sortedAttrs = [...attrNames]
+    .filter(a => !AI_LOCKED_KEYS.has(normAttr(a)))
     .filter(a => !(hasPriorities && excluded.has(a))) // excluded attributes wait for the last-resort sweep
     .sort((a, b) => {
       const costA = getUpgradeCost(COST_DICT, archKey, a, stats[a].base, stats[a].pointsAdded);
@@ -591,7 +601,7 @@ export function runMathEngine(
     }
   }
 
-  // Last-resort sweep so AP is fully spent (excluded attributes may be used here, ceilings never)
+  // Last-resort sweep so AP is fully spent (excluded attributes may be used here, ceilings & AI-locked never)
   let microProgress = true;
   while (microProgress && remainingAP > 0) {
     microProgress = false;
@@ -599,6 +609,7 @@ export function runMathEngine(
     let lowestCost = Infinity;
 
     for (const attr of attrNames) {
+      if (AI_LOCKED_KEYS.has(normAttr(attr))) continue;
       const s = stats[attr];
       if (s.current >= Math.min(s.max, userCeiling(attr))) continue;
       
