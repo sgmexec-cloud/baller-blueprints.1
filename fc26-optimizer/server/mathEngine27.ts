@@ -192,7 +192,7 @@ export function runMathEngine(
   customSlots: number = blueprint.playstyles.length,
   preferredAttributes: string[] = [], 
   foundationBoosts: Record<string, number> = {},
-  options: { starsPrepaid?: boolean; priorities?: AttributePriorities; signatureUpgrades?: number; floors?: Record<string, number> } = {}
+  options: { starsPrepaid?: boolean; priorities?: AttributePriorities; signatureUpgrades?: number; floors?: Record<string, number>; facilityBoosts?: Record<string, number> } = {}
 ): MathEngineResult {
   const ALL_ARCHETYPES = getAllArchetypes("FC27");
   const COST_DICT = getCostDict("FC27");
@@ -223,9 +223,27 @@ export function runMathEngine(
 
   let remainingAP = apBudget;
 
+  // Height/weight & mastery boosts (respect the archetype cap s.max)
   const normalizedBoosts: Record<string, number> = {};
   for (const [key, val] of Object.entries(foundationBoosts)) {
     normalizedBoosts[normAttr(key)] = val;
+  }
+
+  // Club facility boosts (ignore the archetype cap, capped only at the hard game max of 99)
+  const normalizedFacilityBoosts: Record<string, number> = {};
+  for (const [key, val] of Object.entries(options.facilityBoosts ?? {})) {
+    normalizedFacilityBoosts[normAttr(key)] = val;
+  }
+
+  // In-game stat calculation: capped boosts (height/weight + masteries) cannot exceed s.max;
+  // facility boosts are added on top and capped only at 99.
+  function getInGameValue(attr: string): number {
+    const s = stats[attr];
+    const norm = normAttr(attr);
+    const cappedBoost = normalizedBoosts[norm] || 0;
+    const facBoost = normalizedFacilityBoosts[norm] || 0;
+    const cappedBeforeFac = Math.min(s.max, s.current + cappedBoost);
+    return Math.min(99, cappedBeforeFac + facBoost);
   }
 
   // ── ATTRIBUTE PRIORITIES (all optional; with none given the engine behaves exactly as before) ──
@@ -272,8 +290,9 @@ export function runMathEngine(
   }
   
   function getEffectiveCap(attrName: string, absoluteCap: number): number {
-    const boost = normalizedBoosts[normAttr(attrName)] || 0;
-    return Math.max(0, absoluteCap - boost);
+    const norm = normAttr(attrName);
+    const totalBoost = (normalizedBoosts[norm] || 0) + (normalizedFacilityBoosts[norm] || 0);
+    return Math.max(0, absoluteCap - totalBoost);
   }
 
   // The user's hard ceiling, converted to a raw (pre-boost) value. 99+ means "no ceiling".
@@ -343,8 +362,6 @@ export function runMathEngine(
   const starApSpent = apBeforeStars - remainingAP;
 
   // A standard PlayStyle can't duplicate one that is already equipped: the Signatures, or the specialisation's PlayStyle+.
-  // (The AI's own "playstylePlus" list is NOT used here: those styles are not equipped in the current system,
-  //  so blocking them would only throw away the AI's top-ranked picks.)
   const allEquippedPlus = getSignatureNames(blueprint.archetype);
   if (blueprint.specialisationPlaystylePlus) {
     allEquippedPlus.push(blueprint.specialisationPlaystylePlus);
@@ -353,12 +370,6 @@ export function runMathEngine(
   const equippedPlaystyles: string[] = [];
   const skippedPlaystyles: string[] = [];
   
-  // Candidates in the AI's priority order, minus the ones that are already equipped as a Signature / specialisation PS+.
-  // We keep going down the list until every unlocked slot is filled: a style that is unknown or too expensive is
-  // skipped and the next one is tried (cutting the list to the slot count first used to leave slots empty).
-  // The AI's 4 "playstylePlus" picks are its strongest matches for the player, so they go FIRST (they are not
-  // equipped as PS+ in the current system; they compete for the regular slots like everything else).
-  // Duplicates between that list and the ranked list are dropped.
   const seenStyles = new Set<string>();
   const orderedStyles = [
     ...(blueprint.playstylePlus ?? []).map(n => ({ name: String(n).replace(/\+/g, '').trim(), requirements: [] as Array<{ attr: string; val: number }> })),
@@ -398,15 +409,12 @@ export function runMathEngine(
   }
 
   // Only go out of the way to unlock a specialisation when its PlayStyle+ would really be USED on this build
-  // (the AI wants it for this player, and it beats the Signature it would replace). A specialisation that is
-  // reached by chance, because the build's priority attributes happen to cover it, is still unlocked afterwards.
   const specWorthIt =
     !!blueprint.specialisationPlaystylePlus &&
     options.signatureUpgrades !== undefined &&
     pickSpecialisationSwap(blueprint.archetype, options.signatureUpgrades, blueprint.specialisationPlaystylePlus, buildPlaystyleFit(blueprint)) >= 0;
 
   if (blueprint.specialisationMinAttrs && specWorthIt) {
-    // Specialisation requirements also need the build's own points (boosts don't count)
     const totalSpecCost = blueprint.specialisationMinAttrs.reduce((sum, r) => sum + costToReach(r.attr, r.val, false), 0);
     if (totalSpecCost <= remainingAP) {
        blueprint.specialisationMinAttrs.forEach(req => upgradeToMin(req.attr, req.val, false));
@@ -425,20 +433,16 @@ export function runMathEngine(
     for (const m of mins) upgradeToMin(m.a, m.t);
   }
   
-  // USABILITY FLOORS: lift Stamina / pace (see USABILITY_FLOORS) to a playable level, after the PlayStyle and
-  // specialisation requirements (which often raise the same attributes) and the user's own minimums.
-  // Boosts count, the user's ceilings and "skip" choices are respected, goalkeepers are left alone, and at most
-  // FLOOR_BUDGET_SHARE of the budget is spent: the attribute furthest below its floor is helped first.
+  // USABILITY FLOORS: lift Stamina / pace (see USABILITY_FLOORS) to a playable level
   let floorReport: FloorReportRow[] | undefined;
   const isGoalkeeper = attrNames.some(a => normAttr(a).startsWith('gk'));
   const floorEntries = Object.entries(options.floors ?? {})
     .map(([name, target]) => ({ attr: matchAttr(name, attrNames), target }))
     .filter((e): e is { attr: string; target: number } => !!e.attr && !excluded.has(e.attr!));
   if (!isGoalkeeper && floorEntries.length > 0) {
-    const inGame = (a: string) => stats[a].current + (normalizedBoosts[normAttr(a)] || 0);
     const before: Record<string, number> = {};
     const spentBefore: Record<string, number> = {};
-    floorEntries.forEach(e => { before[e.attr] = inGame(e.attr); spentBefore[e.attr] = stats[e.attr].apSpent; });
+    floorEntries.forEach(e => { before[e.attr] = getInGameValue(e.attr); spentBefore[e.attr] = stats[e.attr].apSpent; });
 
     const floorBudget = Math.floor(apBudget * FLOOR_BUDGET_SHARE);
     let floorSpent = 0;
@@ -446,7 +450,7 @@ export function runMathEngine(
       let best: { attr: string; deficit: number; cost: number } | null = null;
       for (const e of floorEntries) {
         const st = stats[e.attr];
-        const deficit = e.target - inGame(e.attr);
+        const deficit = e.target - getInGameValue(e.attr);
         if (deficit <= 0) continue;
         if (st.current >= Math.min(st.max, userCeiling(e.attr))) continue;
         const cost = getUpgradeCost(COST_DICT, archKey, e.attr, st.base, st.pointsAdded);
@@ -463,9 +467,9 @@ export function runMathEngine(
         attribute: STANDARD_ATTRS.find(std => normAttr(std) === normAttr(e.attr)) || e.attr,
         floor: e.target,
         before: before[e.attr],
-        after: inGame(e.attr),
+        after: getInGameValue(e.attr),
         apSpent: stats[e.attr].apSpent - spentBefore[e.attr],
-        met: inGame(e.attr) >= e.target,
+        met: getInGameValue(e.attr) >= e.target,
       }));
     if (rows.length > 0) floorReport = rows;
   }
@@ -533,7 +537,6 @@ export function runMathEngine(
   }
 
   // PRIORITIES, step 2: weighted greedy. Each step buys the point with the best weight^2 / cost.
-  // Weight = the user's 1-5 if given, otherwise the AI's role (core 3 / secondary 2 / tertiary 1).
   function weightedFill() {
     let progress = true;
     while (progress && remainingAP > 0) {
@@ -572,7 +575,7 @@ export function runMathEngine(
   
   const sortedAttrs = [...attrNames]
     .filter(a => !AI_LOCKED_KEYS.has(normAttr(a)))
-    .filter(a => !(hasPriorities && excluded.has(a))) // excluded attributes wait for the last-resort sweep
+    .filter(a => !(hasPriorities && excluded.has(a)))
     .sort((a, b) => {
       const costA = getUpgradeCost(COST_DICT, archKey, a, stats[a].base, stats[a].pointsAdded);
       const costB = getUpgradeCost(COST_DICT, archKey, b, stats[b].base, stats[b].pointsAdded);
@@ -661,8 +664,7 @@ export function runMathEngine(
       .filter(a => userWeights[a] !== undefined || userMin[a] !== undefined || userMax[a] !== undefined || excluded.has(a))
       .map(a => {
         const s = stats[a];
-        const boost = normalizedBoosts[normAttr(a)] || 0;
-        const inGame = s.current + boost;
+        const inGame = getInGameValue(a);
         return {
           attribute: STANDARD_ATTRS.find(std => normAttr(std) === normAttr(a)) || a,
           weight: userWeights[a] ?? null,
@@ -716,12 +718,6 @@ const plainName = (x: string) => String(x).replace(/\+/g, '').replace(/[^a-zA-Z0
 
 /**
  * Which Signature does the specialisation's PlayStyle+ replace? Returns its index, or -1 for "none".
- *  - Same PlayStyle as a Signature: that Signature simply becomes PlayStyle+ (nothing is replaced).
- *  - Some Signatures are not PlayStyle+ yet: the specialisation takes the place of one of THOSE. If several qualify,
- *    the one the player needs least goes (lowest `fit`; ties go to the second Signature).
- *  - Every Signature is already PlayStyle+: the weakest of the 3 (the Signatures + the specialisation) is left out.
- *    If that is the specialisation's PlayStyle+, nothing is replaced (-1). Ties never drop the specialisation.
- * `fit` scores how well a PlayStyle matches the player (higher = better). Without it every score is 0.
  */
 export function pickSpecialisationSwap(
   archetypeName: string,
@@ -750,8 +746,6 @@ export function pickSpecialisationSwap(
     }
   }
 
-  // Realism guard (only when the player's fit scores are known): the specialisation's PlayStyle+ is used only if the
-  // AI actually wants it for this player, and at least as much as the Signature it would replace.
   if (fit && chosen >= 0) {
     if (score(specialisationBonusPlus) <= 0) return -1;
     if (same < 0 && score(specialisationBonusPlus) < score(base[chosen])) return -1;
@@ -761,8 +755,6 @@ export function pickSpecialisationSwap(
 
 /**
  * The archetype's Signature PlayStyles as they appear on the build.
- * Signatures upgrade to PlayStyle+ one by one (signatureUpgrades). A specialisation's PlayStyle+ does NOT add a new
- * entry: it replaces one Signature (see pickSpecialisationSwap). Pass `swapIndex` to use a decision already made.
  */
 export function resolveSignaturePlaystyles(
   archetypeName: string,
