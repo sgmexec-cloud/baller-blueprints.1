@@ -222,6 +222,7 @@ export function useBuilderLogic() {
           ? prioPayload
           : undefined;
 
+      // Height/weight & masteries only (respect the archetype cap)
       const foundationBoosts: Record<string, number> = {};
       const activeBounds = ARCH_PHYSICALS[targetArch] || ARCH_PHYSICALS['Finisher'];
       const newHeight = aiBlueprint.heightRange ? parseInt(aiBlueprint.heightRange) : height;
@@ -307,7 +308,9 @@ export function useBuilderLogic() {
         facilitiesForBuild = facilityPlan.equipped;
       }
 
-      addFacilityBoosts(foundationBoosts, facilitiesForBuild);
+      // Separate map so club facilities can break past the archetype cap up to 99
+      const facilityBoosts: Record<string, number> = {};
+      addFacilityBoosts(facilityBoosts, facilitiesForBuild);
 
       const mathResult = await calculateStatsMutation.mutateAsync({
         blueprint: aiBlueprint,
@@ -315,6 +318,7 @@ export function useBuilderLogic() {
         gameVersion: gameVersion,
         standardSlots: standardSlotsCount,
         foundationBoosts: foundationBoosts,
+        facilityBoosts: facilityBoosts,
         signatureSlots: signatureSlotsCount,
         attributePriorities: attributePrioritiesToSend,
         buildStyle: buildStyle,
@@ -625,8 +629,9 @@ export function useBuilderLogic() {
       const rawBase = caps.min || baseObj[statKey] || 70;
 
       const invested = addedPoints[statKey] || 0;
-      const totalBeforeCap = rawBase + physMod + facMod + mastMod + invested;
-      computed[statKey] = Math.max(rawBase, Math.min(caps.max || 99, totalBeforeCap));
+      // Height/weight & masteries respect the archetype cap; facilities break past it up to 99
+      const cappedBeforeFac = Math.max(rawBase, Math.min(caps.max || 99, rawBase + physMod + mastMod + invested));
+      computed[statKey] = Math.max(rawBase, Math.min(99, cappedBeforeFac + facMod));
     }
     return computed;
   }, [serverArchetypes, archetype, physicalModifiers, facilityModifiers, masteryModifiers, addedPoints]);
