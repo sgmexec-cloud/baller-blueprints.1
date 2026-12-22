@@ -19,6 +19,7 @@ import { AttributesTab } from '@/components/builder/AttributesTab';
 import { PlaystylesTab } from '@/components/builder/PlaystylesTab';
 import { AiGeneratorModal } from '@/components/builder/AiGeneratorModal';
 import { CardMatcherModal } from '@/components/builder/CardMatcherModal';
+import { LevelRoadmapModal } from '@/components/builder/LevelRoadmapModal';
 import { PlayerCardEditor, resolveWorkingImage, cardImageCandidates } from '@/components/builder/PlayerCardEditor';
 import { PhysicalsModal } from '@/components/builder/PhysicalsModal';
 import { SkillsModal } from '@/components/builder/SkillsModal';
@@ -107,6 +108,7 @@ export default function ManualBuilder() {
 
   const [activePosition, setActivePosition] = useState<string>('');
   const [showCardDiff, setShowCardDiff] = useState<boolean>(false);
+  const [isRoadmapOpen, setIsRoadmapOpen] = useState<boolean>(false);
 
   // Editable player card (name + picture). Filled automatically from a matched FUT card, editable by hand.
   const [playerName, setPlayerName] = useState<string>('');
@@ -275,7 +277,19 @@ export default function ManualBuilder() {
                 <AccountMenu onOpenProfile={() => setIsProfileOpen(true)} />
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={() => setIsRoadmapOpen(true)}
+                  aria-label="Open level roadmap"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#21E6A4]/40 bg-[#192235] text-[#21E6A4] text-[11px] font-bold transition-colors hover:bg-[#21E6A4] hover:text-[#080B14]"
+                >
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 17l6-6 4 4 8-8" />
+                    <polyline points="17 7 21 7 21 11" />
+                  </svg>
+                  Roadmap
+                </button>
+
                 <button
                   onClick={handleShareBuild}
                   disabled={isSharing || !currentStats}
@@ -639,6 +653,20 @@ export default function ManualBuilder() {
           })}
         </div>
       </nav>
+
+      <LevelRoadmapModal
+        isOpen={isRoadmapOpen}
+        onClose={() => setIsRoadmapOpen(false)}
+        archetype={archetype}
+        targetLevel={level}
+        addedPoints={addedPoints}
+        smLevel={smLevel}
+        wfLevel={wfLevel}
+        baseStats={serverArchetypes?.[archetype]?.base ?? {}}
+        equippedPlaystyles={equippedPlaystyles}
+        equippedSpecialization={equippedSpecialization}
+        progressionData={progressionData}
+      />
 
       <AiGeneratorModal 
         isOpen={isAiModalOpen}
