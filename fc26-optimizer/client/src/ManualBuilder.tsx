@@ -207,8 +207,6 @@ export default function ManualBuilder() {
     if (!currentStats || isSharing) return;
     setIsSharing(true);
     try {
-      // The top face boxes always show both numbers (boosted large, raw small).
-      // The six lower panels, position chips and OVR follow the mode chosen on the Attributes tab.
       const isRaw = viewMode === 'raw';
       const rawStats = getRawStats();
       const shareStats = isRaw ? rawStats : currentStats;
@@ -230,8 +228,8 @@ export default function ManualBuilder() {
         position: activePosition,
         ovr: shareOvr > 0 ? shareOvr : finalOvr,
         positionRatings: sharePositions,
-        faceStats,               // always boosted (same as the app)
-        rawFaceStats: rawFace,   // raw, shown small under each boosted number
+        faceStats,
+        rawFaceStats: rawFace,
         stats: shareStats,
         statsMode: isRaw ? 'raw' : 'boosted',
         playstylePlus: [sig1.name, sig2.name].filter((p) => p && p !== 'None').map(String),
@@ -270,40 +268,14 @@ export default function ManualBuilder() {
         {/* STICKY HEADER CARD */}
         <div className={`${activeTab === 'attributes' ? '' : 'sticky top-0 '}z-40 bg-[#080B14]/95 backdrop-blur-md pb-4 -mx-4 px-4 sm:mx-0 sm:px-0 mb-6 border-b border-[#26334A]/60 shadow-[0_10px_30px_rgba(0,0,0,0.5)] pt-3`}>
            
-           {/* STICKY CONTROLS ROW */}
+           {/* STICKY CONTROLS ROW (clean, uncluttered) */}
            <div className="flex justify-between items-center mb-4">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                 <img src="/app-icon.png" alt="App Icon" className="w-7 h-7 object-contain rounded-md shadow-[0_0_8px_rgba(77,141,255,0.2)]" />
                 <AccountMenu onOpenProfile={() => setIsProfileOpen(true)} />
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <button
-                  onClick={() => setIsRoadmapOpen(true)}
-                  aria-label="Open level roadmap"
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-full border border-[#21E6A4]/40 bg-[#192235] text-[#21E6A4] text-[11px] font-bold transition-colors hover:bg-[#21E6A4] hover:text-[#080B14]"
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 17l6-6 4 4 8-8" />
-                    <polyline points="17 7 21 7 21 11" />
-                  </svg>
-                  Roadmap
-                </button>
-
-                <button
-                  onClick={handleShareBuild}
-                  disabled={isSharing || !currentStats}
-                  aria-label="Share build as image"
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[#4D8DFF]/40 bg-[#192235] text-[#4D8DFF] text-[11px] font-bold transition-colors hover:bg-[#4D8DFF] hover:text-[#080B14] disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
-                    <polyline points="16 6 12 2 8 6" />
-                    <line x1="12" y1="2" x2="12" y2="15" />
-                  </svg>
-                  {isSharing ? 'Creating…' : 'Share'}
-                </button>
-
+              <div className="flex items-center gap-4 shrink-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[#F4F7FB] font-bold text-[14px]">{availableAp.toLocaleString()}</span>
                   <div className="w-4 h-4 rounded-full bg-[#facc15] flex items-center justify-center border border-[#eab308]">
@@ -315,7 +287,7 @@ export default function ManualBuilder() {
                   <select 
                     value={level} 
                     onChange={(e) => { setLevel(Number(e.target.value)); setAddedPoints({}); }}
-                    className="bg-transparent font-bold text-[#21E6A4] text-[14px] outline-none appearance-none cursor-pointer z-10 w-4 text-center"
+                    className="bg-transparent font-bold text-[#21E6A4] text-[14px] outline-none appearance-none cursor-pointer z-10 w-6 text-center"
                   >
                     {Array.from({ length: MAX_LEVEL }, (_, i) => i + 1).map(l => (
                       <option key={l} value={l} className="bg-[#131A2A] text-[#21E6A4]">{l}</option>
@@ -328,7 +300,7 @@ export default function ManualBuilder() {
               </div>
            </div>
 
-           {/* BUILD MODE BAR (icon + label, equal columns, sits under the account / My Profile row) */}
+           {/* BUILD MODE BAR */}
            <div className="grid grid-cols-3 mb-4 rounded-xl border border-[#26334A] bg-[#0D1220] overflow-hidden">
               <button
                 aria-current="true"
@@ -478,6 +450,33 @@ export default function ManualBuilder() {
                 fac2={fac2}
                 setActiveModal={setActiveModal}
               />
+           </div>
+
+           {/* CLEAN 2-BUTTON ACTION ROW */}
+           <div className="mt-3 grid grid-cols-2 gap-2 px-2">
+              <button
+                onClick={() => setIsRoadmapOpen(true)}
+                className="flex items-center justify-center gap-1.5 py-2 rounded-xl border border-[#21E6A4]/40 bg-[#192235] text-[#21E6A4] text-xs font-bold transition-colors hover:bg-[#21E6A4] hover:text-[#080B14]"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M3 17l6-6 4 4 8-8" />
+                  <polyline points="17 7 21 7 21 11" />
+                </svg>
+                Level Roadmap
+              </button>
+
+              <button
+                onClick={handleShareBuild}
+                disabled={isSharing || !currentStats}
+                className="flex items-center justify-center gap-1.5 py-2 rounded-xl border border-[#4D8DFF]/40 bg-[#192235] text-[#4D8DFF] text-xs font-bold transition-colors hover:bg-[#4D8DFF] hover:text-[#080B14] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7" />
+                  <polyline points="16 6 12 2 8 6" />
+                  <line x1="12" y1="2" x2="12" y2="15" />
+                </svg>
+                {isSharing ? 'Creating…' : 'Share Build'}
+              </button>
            </div>
         </div>
 
