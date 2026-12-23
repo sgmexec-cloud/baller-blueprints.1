@@ -67,6 +67,33 @@ const AttributePrioritiesSchema = z.object({
   exclude: z.array(z.string().max(40)).max(29).optional(),
 });
 
+const MAX_PRIORITY_PICKS = 3;
+const PRIORITY_MIN_VALUE = 90;
+
+/**
+ * Normalizes user attribute priorities to the 3-pick (min 90) rule.
+ * - Free tier gets no priority overrides.
+ * - Paid tiers get at most 3 attributes, each forced to a minimum target of 90.
+ */
+function sanitizePriorityPicks(
+  raw: { min?: Record<string, number> } | undefined | null,
+  tier: string
+) {
+  if (!raw?.min || tier === "free") {
+    return undefined;
+  }
+
+  const min: Record<string, number> = {};
+  for (const attr of Object.keys(raw.min)) {
+    if (Object.keys(min).length >= MAX_PRIORITY_PICKS) break;
+    min[attr] = PRIORITY_MIN_VALUE;
+  }
+
+  return Object.keys(min).length > 0
+    ? { weights: {}, min, max: {}, exclude: [] }
+    : undefined;
+}
+
 function normAttr(s: string): string { 
   if (!s) return "";
   let n = s.replace(/[^a-zA-Z0-9]/g, '').toLowerCase(); 
@@ -552,16 +579,14 @@ ${filterRules.join("\n")}
       buildStyle: z.enum(["balanced", "authentic"]).optional()
     }))
     .mutation(async ({ ctx, input }) => {
-      const prio = input.attributePriorities;
-      const hasW = !!prio?.weights && Object.keys(prio.weights).length > 0;
-      const hasMinMax = (!!prio?.min && Object.keys(prio.min).length > 0) || (!!prio?.max && Object.keys(prio.max).length > 0);
-      const hasEx = (prio?.exclude?.length ?? 0) > 0;
-      const needRank = hasEx ? 3 : hasMinMax ? 2 : hasW ? 1 : 0;
-      const tierRank = ({ free: 0, premium: 1, premium_plus: 2, vip: 3, owner: 3 } as Record<string, number>)[String((ctx.user as any).tier ?? "free")] ?? 0;
-      if (tierRank < needRank) {
+      const userTier = String((ctx.user as any).tier ?? "free");
+      const rawPickCount = Object.keys(input.attributePriorities?.min ?? {}).length;
+
+      if (rawPickCount > 0 && userTier === "free") {
         throw new TRPCError({ code: "FORBIDDEN", message: "PAID_FEATURE" });
       }
-      const priorities = needRank > 0 ? prio : undefined;
+
+      const priorities = sanitizePriorityPicks(input.attributePriorities, userTier);
 
       let customSlots = input.standardSlots;
       let signatureUpgrades = input.signatureSlots;
