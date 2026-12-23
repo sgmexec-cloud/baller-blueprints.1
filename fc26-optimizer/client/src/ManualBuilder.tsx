@@ -137,9 +137,10 @@ export default function ManualBuilder() {
     playerImage,
   });
   const applySnapshotWithCard = (data: any, ...rest: any[]) => {
-    (applySnapshot as any)(data, ...rest);
+    const res = (applySnapshot as any)(data, ...rest);
     setPlayerName(data?.playerName ?? '');
     setPlayerImage(data?.playerImage ?? null);
+    return res ?? { ok: true };
   };
 
   const recommendedPositions = useMemo<string[]>(() => {
