@@ -3,13 +3,16 @@ import { getMaxLevel } from '@/utils/gameRules';
 
 /** Attribute Priorities. Values are in-game values (they include height/weight, facility and mastery boosts). */
 export interface AttributePriorities {
-  weights: Record<string, number>; // 1-5 (Premium and above)
-  min: Record<string, number>;     // target floor (Premium+ and above)
-  max: Record<string, number>;     // hard ceiling (Premium+ and above)
-  exclude: string[];               // skipped unless nothing else can use the AP (VIP)
+  weights: Record<string, number>;
+  min: Record<string, number>;
+  max: Record<string, number>;
+  exclude: string[];
 }
 
 export const EMPTY_PRIORITIES: AttributePriorities = { weights: {}, min: {}, max: {}, exclude: [] };
+
+const MAX_PRIORITY_PICKS = 3;
+const PRIORITY_MIN_VALUE = 90;
 
 const PRIORITY_ATTRS = [
   "Acceleration", "Sprint Speed", "Attack Positioning", "Finishing", "Shot Power",
@@ -101,15 +104,10 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
   const outOfBuilds = !!quota && quota.remaining !== null && quota.remaining <= 0;
 
   const rank = TIER_RANK[tier] ?? 0;
-  const canWeight = rank >= 1;
-  const canMinMax = rank >= 2;
-  const canExclude = rank >= 3;
+  const canPrioritize = rank >= 1;
 
-  const pr = attributePriorities;
-  const activeCount =
-    (canWeight ? Object.keys(pr.weights).length : 0) +
-    (canMinMax ? Object.keys(pr.min).length + Object.keys(pr.max).length : 0) +
-    (canExclude ? pr.exclude.length : 0);
+  const selectedAttrs = Object.keys(attributePriorities.min).slice(0, MAX_PRIORITY_PICKS);
+  const activeCount = canPrioritize ? selectedAttrs.length : 0;
 
   const handleClose = () => {
     if (isGeneratingAi) return;
@@ -117,35 +115,35 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
     setAiBlueprint(null);
   };
 
-  const cycleWeight = (attr: string) => {
-    if (!setAttributePriorities || !canWeight) return;
-    setAttributePriorities(p => {
-      const cur = p.weights[attr] ?? 0;
-      const next = cur >= 5 ? 0 : cur + 1;
-      const weights = { ...p.weights };
-      if (next === 0) delete weights[attr];
-      else weights[attr] = next;
-      return { ...p, weights };
-    });
-  };
+  const togglePriorityAttr = (attr: string) => {
+    if (!setAttributePriorities || !canPrioritize || isGeneratingAi) return;
+    setAttributePriorities((prev) => {
+      const nextMin: Record<string, number> = {};
+      const existing = Object.keys(prev.min);
 
-  const setLimit = (kind: 'min' | 'max', attr: string, raw: string) => {
-    if (!setAttributePriorities || !canMinMax) return;
-    setAttributePriorities(p => {
-      const next = { ...p[kind] };
-      const digits = raw.replace(/\D/g, '');
-      if (!digits) delete next[attr];
-      else next[attr] = Math.max(1, Math.min(99, parseInt(digits, 10)));
-      return { ...p, [kind]: next };
-    });
-  };
+      if (existing.includes(attr)) {
+        // Remove the toggled attribute
+        for (const key of existing) {
+          if (key !== attr && Object.keys(nextMin).length < MAX_PRIORITY_PICKS) {
+            nextMin[key] = PRIORITY_MIN_VALUE;
+          }
+        }
+      } else {
+        // Already at 3 picks — ignore until user unselects one
+        if (existing.length >= MAX_PRIORITY_PICKS) return prev;
+        for (const key of existing) {
+          nextMin[key] = PRIORITY_MIN_VALUE;
+        }
+        nextMin[attr] = PRIORITY_MIN_VALUE;
+      }
 
-  const toggleExclude = (attr: string) => {
-    if (!setAttributePriorities || !canExclude) return;
-    setAttributePriorities(p => ({
-      ...p,
-      exclude: p.exclude.includes(attr) ? p.exclude.filter(a => a !== attr) : [...p.exclude, attr],
-    }));
+      return {
+        weights: {},
+        min: nextMin,
+        max: {},
+        exclude: [],
+      };
+    });
   };
 
   const clearPriorities = () => setAttributePriorities?.(EMPTY_PRIORITIES);
@@ -172,7 +170,7 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
             <div className="mb-4">
               <label className="flex items-center justify-between text-[9px] font-bold text-[#8E9AAF] uppercase tracking-widest mb-1.5">
                 <span>Archetype Preference</span>
-                {!canSelectArchetype && <span className="text-[#facc15]">🔒 Premium</span>}
+                {!canSelectArchetype && <span className="text-[#facc15]">🔒 Pro</span>}
               </label>
               <select 
                 value={canSelectArchetype ? aiArchetypeLock : 'AUTO'}
@@ -366,7 +364,7 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
                </div>
              )}
 
-             {/* ATTRIBUTE PRIORITIES */}
+             {/* ATTRIBUTE PRIORITIES (3 picks, min 90) */}
              {setAttributePriorities && (
                <div className="mb-4 rounded-xl border border-[#26334A] bg-[#0D1220] overflow-hidden">
                  <button
@@ -374,112 +372,55 @@ export const AiGeneratorModal: React.FC<AiGeneratorModalProps> = ({
                    className="w-full flex items-center justify-between px-3 py-2.5 text-left"
                  >
                    <span className="text-[9px] font-bold text-[#8E9AAF] uppercase tracking-widest">
-                     Attribute Priorities
-                     {rank === 0 && <span className="ml-2 text-[#facc15]">🔒 Premium</span>}
-                     {rank > 0 && activeCount > 0 && <span className="ml-2 text-[#21E6A4]">{activeCount} set</span>}
+                     Priority Attributes ({activeCount} / {MAX_PRIORITY_PICKS})
+                     {!canPrioritize && <span className="ml-2 text-[#facc15]">🔒 Pro</span>}
                    </span>
                    <span className="text-[#8E9AAF] text-xs">{prioOpen ? '▲' : '▼'}</span>
                  </button>
 
                  {prioOpen && (
                    <div className="px-3 pb-3 border-t border-[#26334A]/60">
-                     {rank === 0 ? (
+                     {!canPrioritize ? (
                        <p className="mt-2 text-[10px] text-[#8E9AAF] leading-relaxed">
-                         Tell the engine which attributes matter most to you. Included in the paid plans.{' '}
+                         Pick up to 3 attributes for the AI to boost to at least 90 first. Included in the paid plans.{' '}
                          {onUpgrade && <button onClick={onUpgrade} className="text-[#4D8DFF] font-bold underline">See plans</button>}
                        </p>
                      ) : (
                        <>
-                         <p className="mt-2 mb-2 text-[10px] text-[#8E9AAF] leading-relaxed">
-                           Tap the number to set how much you want an attribute (1–5, "–" = let the AI decide).
-                           {canMinMax && ' Min is a target to reach first; Max is a hard ceiling. Values include your boosts.'}
-                           {canExclude && ' ✕ skips an attribute unless nothing else can use the AP.'}
+                         <p className="mt-2 mb-2.5 text-[10px] text-[#8E9AAF] leading-relaxed">
+                           Pick up to <span className="text-[#F4F7FB] font-semibold">3 attributes</span>. The AI will boost them to at least <span className="text-[#21E6A4] font-semibold">90</span> first (higher if it fits the player), then build the rest naturally.
                          </p>
 
-                         <div className="flex items-center gap-1.5 px-1 mb-1 text-[8px] font-bold uppercase tracking-widest text-[#8E9AAF]">
-                           <span className="flex-1">Attribute</span>
-                           <span className="w-8 text-center">Want</span>
-                           {canMinMax && <span className="w-11 text-center">Min</span>}
-                           {canMinMax && <span className="w-11 text-center">Max</span>}
-                           {canExclude && <span className="w-7 text-center">Skip</span>}
-                         </div>
-
-                         <div className="max-h-64 overflow-y-auto pr-0.5 space-y-1">
-                           {PRIORITY_ATTRS.map(attr => {
-                             const w = pr.weights[attr];
-                             const mn = pr.min[attr];
-                             const mx = pr.max[attr];
-                             const ex = pr.exclude.includes(attr);
-                             const clash = mn !== undefined && mx !== undefined && mn > mx;
+                         <div className="flex flex-wrap gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+                           {PRIORITY_ATTRS.map((attr) => {
+                             const isSelected = selectedAttrs.includes(attr);
+                             const isDisabled = !isSelected && selectedAttrs.length >= MAX_PRIORITY_PICKS;
                              return (
-                               <div key={attr} className={`flex items-center gap-1.5 rounded-md px-1 py-1 ${ex ? 'opacity-50' : ''} ${clash ? 'bg-[#ff4d4d]/10' : ''}`}>
-                                 <span className="flex-1 text-[10px] text-[#F4F7FB] font-semibold truncate">{attr}</span>
-                                 <button
-                                   onClick={() => cycleWeight(attr)}
-                                   disabled={isGeneratingAi}
-                                   className={`w-8 h-7 rounded-md border text-[11px] font-black ${
-                                     w ? 'bg-[#4D8DFF]/20 border-[#4D8DFF] text-[#4D8DFF]' : 'bg-[#131A2A] border-[#26334A] text-[#8E9AAF]'
-                                   }`}
-                                 >
-                                   {w ?? '–'}
-                                 </button>
-                                 {canMinMax && (
-                                   <input
-                                     inputMode="numeric"
-                                     value={mn ?? ''}
-                                     onChange={(e) => setLimit('min', attr, e.target.value)}
-                                     placeholder="–"
-                                     disabled={isGeneratingAi}
-                                     className="w-11 h-7 rounded-md bg-[#131A2A] border border-[#26334A] text-center text-[11px] text-[#F4F7FB] font-bold outline-none focus:border-[#4D8DFF]"
-                                   />
-                                 )}
-                                 {canMinMax && (
-                                   <input
-                                     inputMode="numeric"
-                                     value={mx ?? ''}
-                                     onChange={(e) => setLimit('max', attr, e.target.value)}
-                                     placeholder="–"
-                                     disabled={isGeneratingAi}
-                                     className="w-11 h-7 rounded-md bg-[#131A2A] border border-[#26334A] text-center text-[11px] text-[#F4F7FB] font-bold outline-none focus:border-[#4D8DFF]"
-                                   />
-                                 )}
-                                 {canExclude && (
-                                   <button
-                                     onClick={() => toggleExclude(attr)}
-                                     disabled={isGeneratingAi}
-                                     className={`w-7 h-7 rounded-md border text-[11px] font-black ${
-                                       ex ? 'bg-[#ff4d4d]/20 border-[#ff4d4d] text-[#ff8a8a]' : 'bg-[#131A2A] border-[#26334A] text-[#8E9AAF]'
-                                     }`}
-                                   >
-                                     ✕
-                                   </button>
-                                 )}
-                               </div>
+                               <button
+                                 key={attr}
+                                 onClick={() => togglePriorityAttr(attr)}
+                                 disabled={isGeneratingAi || isDisabled}
+                                 className={`px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition-colors ${
+                                   isSelected
+                                     ? 'bg-[#21E6A4]/20 border-[#21E6A4] text-[#21E6A4]'
+                                     : isDisabled
+                                       ? 'bg-[#131A2A]/50 border-[#26334A]/50 text-[#59657A] cursor-not-allowed opacity-50'
+                                       : 'bg-[#131A2A] border-[#26334A] text-[#F4F7FB] hover:border-[#4D8DFF]'
+                                 }`}
+                               >
+                                 {isSelected ? `✓ ${attr} (90+)` : attr}
+                               </button>
                              );
                            })}
                          </div>
-
-                         {Object.keys(pr.min).some(a => pr.max[a] !== undefined && pr.min[a] > pr.max[a]) && (
-                           <p className="mt-2 text-[10px] text-[#ff8a8a] font-semibold leading-relaxed">
-                             Where a Min is above its Max, the Max wins and the Min is ignored.
-                           </p>
-                         )}
-
-                         {(!canMinMax || !canExclude) && (
-                           <p className="mt-2 text-[10px] text-[#8E9AAF] leading-relaxed">
-                             {!canMinMax && <span>🔒 Min / Max targets: Premium+. </span>}
-                             {!canExclude && <span>🔒 Skip attributes: VIP. </span>}
-                             {onUpgrade && <button onClick={onUpgrade} className="text-[#4D8DFF] font-bold underline">See plans</button>}
-                           </p>
-                         )}
 
                          {activeCount > 0 && (
                            <button
                              onClick={clearPriorities}
                              disabled={isGeneratingAi}
-                             className="mt-2 text-[10px] font-bold text-[#8E9AAF] underline"
+                             className="mt-3 text-[10px] font-bold text-[#8E9AAF] underline"
                            >
-                             Clear all
+                             Clear selected
                            </button>
                          )}
                        </>
