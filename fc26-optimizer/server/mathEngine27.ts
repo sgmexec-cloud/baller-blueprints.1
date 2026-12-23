@@ -424,11 +424,16 @@ export function runMathEngine(
   // Lock Attack Positioning & Def Awareness for all remaining phases
   allowAiLocked = false;
 
-  // PRIORITIES, step 1: chase the user's minimum targets, cheapest first
+  // PRIORITIES, step 1: chase the user's minimum targets (e.g. 90+), cheapest first.
+  // Clamps to the archetype cap if s.max < target, and still spends as much AP as available if short.
   if (hasPriorities) {
     const mins = Object.entries(userMin)
-      .map(([a, t]) => ({ a, t, cost: costToReach(a, t) }))
-      .filter(x => Number.isFinite(x.cost))
+      .map(([a, t]) => {
+        const s = stats[a];
+        const clampedTarget = s ? Math.min(t, getInGameValue(a) + (s.max - s.current)) : t;
+        const rawCost = costToReach(a, clampedTarget);
+        return { a, t: clampedTarget, cost: Number.isFinite(rawCost) ? rawCost : Number.MAX_SAFE_INTEGER };
+      })
       .sort((x, y) => x.cost - y.cost);
     for (const m of mins) upgradeToMin(m.a, m.t);
   }
