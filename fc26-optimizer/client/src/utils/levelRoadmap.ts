@@ -1,6 +1,6 @@
 import { ARCHETYPE_STAR_CAPS, STAR_UPGRADE_COSTS } from '@/constants/archetypeData';
 import { getApCost, getStatCaps } from '@/utils/builderUtils';
-import { SPECIALIZATIONS_DATA } from '@/constants/playstylesData';
+import { SPECIALIZATIONS_DATA, PLAYSTYLES_DATA } from '@/constants/playstylesData';
 
 export interface RoadmapStep {
   kind: 'stat' | 'star';
@@ -76,6 +76,31 @@ function getSpecRequirements(archetype: string, specName: string | null): Map<st
   return reqs;
 }
 
+/** Collects raw attribute minimums required by all equipped standard PlayStyles */
+function getPlaystyleRequirements(equippedPlaystyles: string[]): Map<string, number> {
+  const reqs = new Map<string, number>();
+  if (!equippedPlaystyles || equippedPlaystyles.length === 0) return reqs;
+
+  const list: any[] = Array.isArray(PLAYSTYLES_DATA)
+    ? PLAYSTYLES_DATA
+    : Object.values(PLAYSTYLES_DATA || {}).flat();
+
+  for (const psName of equippedPlaystyles) {
+    if (!psName) continue;
+    const clean = psName.replace(/\+/g, '').trim().toLowerCase();
+    const match = list.find(
+      (p: any) => String(p?.name ?? p?.Playstyle ?? '').replace(/\+/g, '').trim().toLowerCase() === clean
+    );
+    if (!match?.reqs || !Array.isArray(match.reqs)) continue;
+    for (const r of match.reqs) {
+      if (r?.stat && typeof r.min === 'number') {
+        reqs.set(r.stat, Math.max(reqs.get(r.stat) ?? 0, r.min));
+      }
+    }
+  }
+  return reqs;
+}
+
 export function buildLevelRoadmap(input: BuildRoadmapInput): LevelRoadmapResult {
   const {
     archetype,
@@ -84,12 +109,20 @@ export function buildLevelRoadmap(input: BuildRoadmapInput): LevelRoadmapResult 
     smLevel,
     wfLevel,
     baseStats,
+    equippedPlaystyles,
     equippedSpecialization,
     progressionData,
   } = input;
 
   const starCaps = ARCHETYPE_STAR_CAPS[archetype] || ARCHETYPE_STAR_CAPS['Finisher'];
   const specReqs = getSpecRequirements(archetype, equippedSpecialization);
+  const psReqs = getPlaystyleRequirements(equippedPlaystyles);
+
+  // Merge Specialisation & PlayStyle minimums into a single priority target map
+  const unlockReqs = new Map<string, number>(specReqs);
+  for (const [stat, minVal] of psReqs.entries()) {
+    unlockReqs.set(stat, Math.max(unlockReqs.get(stat) ?? 0, minVal));
+  }
 
   // Track running state for stars & attributes
   let curSm = starCaps.sm.min;
@@ -135,16 +168,16 @@ export function buildLevelRoadmap(input: BuildRoadmapInput): LevelRoadmapResult 
   }
 
   // 2) Push stat steps in priority order:
-  //    a) Specialisation prerequisites
+  //    a) PlayStyle & Specialisation prerequisites
   //    b) Usability stats (Stamina, Acceleration, Sprint Speed)
   //    c) Highest-invested attributes first (cheapest step first when tied)
   const statsList = Object.entries(addedPoints)
     .filter(([, pts]) => pts > 0)
-    .map(([stat, totalPts]) => ({ stat, totalPts, reqMin: specReqs.get(stat) ?? 0 }))
+    .map(([stat, totalPts]) => ({ stat, totalPts, reqMin: unlockReqs.get(stat) ?? 0 }))
     .sort((a, b) => {
-      const aSpec = a.reqMin > 0 ? 1 : 0;
-      const bSpec = b.reqMin > 0 ? 1 : 0;
-      if (aSpec !== bSpec) return bSpec - aSpec;
+      const aReq = a.reqMin > 0 ? 1 : 0;
+      const bReq = b.reqMin > 0 ? 1 : 0;
+      if (aReq !== bReq) return bReq - aReq;
 
       const aUsab = USABILITY_PRIORITY.has(a.stat) ? 1 : 0;
       const bUsab = USABILITY_PRIORITY.has(b.stat) ? 1 : 0;
@@ -153,7 +186,7 @@ export function buildLevelRoadmap(input: BuildRoadmapInput): LevelRoadmapResult 
       return b.totalPts - a.totalPts;
     });
 
-  // First push Specialisation prerequisite steps up to reqMin
+  // First push PlayStyle & Specialisation prerequisite steps up to reqMin
   for (const item of statsList) {
     if (item.reqMin <= 0) continue;
     const base = rawBase[item.stat];
