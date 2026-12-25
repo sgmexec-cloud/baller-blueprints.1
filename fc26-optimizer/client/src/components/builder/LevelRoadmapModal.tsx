@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import { STAT_GROUPS } from '@/constants/builderData';
 import {
   buildLevelRoadmap,
   type RoadmapStep,
@@ -42,6 +43,10 @@ interface CumulativeItem {
   deltaFromPrev: number; // points added specifically on the selected level
   prevTo: number;        // value at selectedLevel - 1
   isNewAtLevel: boolean; // true if added on the selected level
+}
+
+function normKey(s: string): string {
+  return s.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
 }
 
 function consolidateLevelSteps(steps: RoadmapStep[]) {
@@ -123,15 +128,44 @@ function getCumulativeUpToLevel(
     }
   }
 
-  // Sort: newly updated on this level -> previously upgraded -> stars -> untouched base (alphabetical)
-  return Array.from(map.values()).sort((a, b) => {
-    if (a.isNewAtLevel !== b.isNewAtLevel) return a.isNewAtLevel ? -1 : 1;
-    const aUpgraded = a.totalCost > 0 || a.to > a.from;
-    const bUpgraded = b.totalCost > 0 || b.to > b.from;
-    if (aUpgraded !== bUpgraded) return aUpgraded ? -1 : 1;
-    if (a.kind !== b.kind) return a.kind === 'star' ? -1 : 1;
-    return a.name.localeCompare(b.name);
-  });
+  return Array.from(map.values());
+}
+
+function groupCumulativeItems(items: CumulativeItem[]) {
+  const used = new Set<string>();
+  const groups: Array<{ title: string; items: CumulativeItem[] }> = [];
+
+  // 1) Skill Moves / Weak Foot first if present
+  const stars = items.filter((i) => i.kind === 'star');
+  if (stars.length > 0) {
+    stars.forEach((s) => used.add(`${s.kind}:${s.name}`));
+    groups.push({ title: 'Skill Moves & Weak Foot', items: stars });
+  }
+
+  // 2) Match the exact STAT_GROUPS order from the Attributes tab
+  for (const [groupName, attrs] of Object.entries(STAT_GROUPS)) {
+    const matched: CumulativeItem[] = [];
+    for (const attrName of attrs) {
+      const found = items.find(
+        (i) => i.kind === 'stat' && normKey(i.name) === normKey(attrName)
+      );
+      if (found) {
+        used.add(`${found.kind}:${found.name}`);
+        matched.push(found);
+      }
+    }
+    if (matched.length > 0) {
+      groups.push({ title: groupName, items: matched });
+    }
+  }
+
+  // 3) Safety bucket for any extra attribute not in STAT_GROUPS
+  const leftovers = items.filter((i) => !used.has(`${i.kind}:${i.name}`));
+  if (leftovers.length > 0) {
+    groups.push({ title: 'Other', items: leftovers });
+  }
+
+  return groups;
 }
 
 function formatRoadmapText(
@@ -345,6 +379,11 @@ export function LevelRoadmapModal({
     if (!roadmap) return [];
     return getCumulativeUpToLevel(roadmap, activeLevel, baseStats);
   }, [roadmap, activeLevel, baseStats]);
+
+  const groupedCumulative = useMemo(
+    () => groupCumulativeItems(cumulativeItems),
+    [cumulativeItems]
+  );
 
   const activeLevelEntry = useMemo(() => {
     if (!roadmap) return null;
@@ -581,8 +620,8 @@ export function LevelRoadmapModal({
                 )}
               </div>
 
-              {/* FULL CUMULATIVE CHECKLIST UP TO THIS LEVEL (ALL ATTRIBUTES) */}
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-2">
+              {/* FULL CUMULATIVE CHECKLIST GROUPED LIKE THE ATTRIBUTES TAB */}
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-300">
                     Total Build by Level {activeLevel}
@@ -592,78 +631,87 @@ export function LevelRoadmapModal({
                   </span>
                 </div>
 
-                {cumulativeItems.length === 0 ? (
+                {groupedCumulative.length === 0 ? (
                   <p className="text-xs text-zinc-500 italic">
                     No attributes loaded yet.
                   </p>
                 ) : (
-                  <div className="space-y-1.5">
-                    {cumulativeItems.map((u) => {
-                      const isUpgraded = u.totalCost > 0 || u.to > u.from;
-                      return (
-                        <div
-                          key={`cum-${u.kind}-${u.name}`}
-                          className={`flex items-center justify-between text-xs rounded-lg px-2.5 py-1.5 border ${
-                            u.isNewAtLevel
-                              ? 'bg-emerald-500/10 border-emerald-500/40'
-                              : isUpgraded
-                              ? 'bg-zinc-950/60 border-zinc-800/70'
-                              : 'bg-zinc-950/30 border-zinc-900/80 opacity-60'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1.5 font-medium text-zinc-200">
-                            {u.kind === 'star' && (
-                              <Star className="w-3.5 h-3.5 text-amber-400" />
-                            )}
-                            <span
-                              className={
-                                u.isNewAtLevel
-                                  ? 'text-white font-semibold'
-                                  : isUpgraded
-                                  ? 'text-zinc-200'
-                                  : 'text-zinc-400'
-                              }
-                            >
-                              {u.name}
-                            </span>
-                            {u.isNewAtLevel && (
-                              <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                                +{u.deltaFromPrev} new
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1.5 font-mono text-zinc-300">
-                            {isUpgraded ? (
-                              <>
-                                <span className="text-zinc-500">{u.from}</span>
-                                <ArrowRight className="w-3 h-3 text-emerald-400" />
-                                <span
-                                  className={`font-bold ${
-                                    u.isNewAtLevel
-                                      ? 'text-emerald-400'
-                                      : 'text-zinc-100'
-                                  }`}
-                                >
-                                  {u.to}
-                                </span>
-                                <span className="text-[10px] text-zinc-500">
-                                  ({u.totalCost} AP)
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="text-zinc-400 font-semibold">
-                                  {u.to}
-                                </span>
-                                <span className="text-[10px] text-zinc-600">
-                                  (Base)
-                                </span>
-                              </>
-                            )}
-                          </div>
+                  <div className="space-y-3">
+                    {groupedCumulative.map((group) => (
+                      <div key={group.title} className="space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-widest text-zinc-400 px-0.5 border-b border-zinc-800/80 pb-1">
+                          {group.title}
                         </div>
-                      );
-                    })}
+                        <div className="space-y-1">
+                          {group.items.map((u) => {
+                            const isUpgraded = u.totalCost > 0 || u.to > u.from;
+                            return (
+                              <div
+                                key={`cum-${u.kind}-${u.name}`}
+                                className={`flex items-center justify-between text-xs rounded-lg px-2.5 py-1.5 border ${
+                                  u.isNewAtLevel
+                                    ? 'bg-emerald-500/10 border-emerald-500/40'
+                                    : isUpgraded
+                                    ? 'bg-zinc-950/60 border-zinc-800/70'
+                                    : 'bg-zinc-950/30 border-zinc-900/80 opacity-60'
+                                }`}
+                              >
+                                <div className="flex items-center gap-1.5 font-medium text-zinc-200">
+                                  {u.kind === 'star' && (
+                                    <Star className="w-3.5 h-3.5 text-amber-400" />
+                                  )}
+                                  <span
+                                    className={
+                                      u.isNewAtLevel
+                                        ? 'text-white font-semibold'
+                                        : isUpgraded
+                                        ? 'text-zinc-200'
+                                        : 'text-zinc-400'
+                                    }
+                                  >
+                                    {u.name}
+                                  </span>
+                                  {u.isNewAtLevel && (
+                                    <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                      +{u.deltaFromPrev} new
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 font-mono text-zinc-300">
+                                  {isUpgraded ? (
+                                    <>
+                                      <span className="text-zinc-500">{u.from}</span>
+                                      <ArrowRight className="w-3 h-3 text-emerald-400" />
+                                      <span
+                                        className={`font-bold ${
+                                          u.isNewAtLevel
+                                            ? 'text-emerald-400'
+                                            : 'text-zinc-100'
+                                        }`}
+                                      >
+                                        {u.to}
+                                      </span>
+                                      <span className="text-[10px] text-zinc-500">
+                                        ({u.totalCost} AP)
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span className="text-zinc-400 font-semibold">
+                                        {u.to}
+                                      </span>
+                                      <span className="text-[10px] text-zinc-600">
+                                        (Base)
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
